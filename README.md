@@ -25,8 +25,12 @@ npm run preview
    realtime (jam di header terus berjalan). Centang **Sinkron tanggal sekarang** untuk memakai
    tanggal manual jika diperlukan.
 4. Atur filter (default: hanya yang belum bayar / `KET` kosong) dan pencarian.
-5. Periksa kartu klien: nama & sapaan bisa diubah, teks pesan bisa diedit manual.
-6. Klik **Copy Pesan** atau **Buka WhatsApp**. Penanda **Sudah Dicopy** mencegah double kirim.
+5. Periksa kartu klien: setiap kartu diberi **nomor index urut**. Nama & sapaan bisa diubah, teks
+   pesan bisa diedit manual, dan `No. Excel` tetap ditampilkan sebagai referensi.
+6. Klik **Copy Pesan** atau **WhatsApp**. Penanda **Sudah Dicopy** mencegah double kirim.
+   Setelah tombol **WhatsApp** diklik, klien otomatis ditandai **Sudah Ditagih** sehingga keluar
+   dari filter "hanya yang belum bayar" dan jumlah **Belum bayar** berkurang. Status ini disimpan
+   di browser per kombinasi file + bulan + tahun; tombol **Reset status tagih** mengembalikannya.
 
 ## Struktur Excel yang didukung
 

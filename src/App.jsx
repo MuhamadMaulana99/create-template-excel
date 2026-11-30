@@ -12,6 +12,7 @@ import {
   Info,
   Landmark,
   Radio,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -30,6 +31,26 @@ import {
 } from './lib/billing.js'
 
 const currentMonthName = () => Object.keys(MONTH_INDEX).find((name) => MONTH_INDEX[name] === new Date().getMonth())
+
+const CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v1'
+
+function readContactedMap() {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(CONTACTED_STORAGE_KEY)
+    const value = raw ? JSON.parse(raw) : {}
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Status "sudah ditagih" dibedakan per file + bulan + tahun + klien. */
+const contactScope = (fileName, monthName, year) =>
+  [fileName, monthName, year].map((value) => encodeURIComponent(String(value))).join('|')
+
+const contactKey = (fileName, monthName, year, id) =>
+  `${contactScope(fileName, monthName, year)}|${encodeURIComponent(String(id))}`
 
 function toDateInput(date) {
   const pad = (value) => String(value).padStart(2, '0')
@@ -108,6 +129,7 @@ export default function App() {
 
   const [overrides, setOverrides] = useState({})
   const [copied, setCopied] = useState(() => new Set())
+  const [contactedMap, setContactedMap] = useState(readContactedMap)
   const [flashId, setFlashId] = useState(null)
   const flashTimer = useRef(null)
   const previousDate = useRef(null)
@@ -118,6 +140,15 @@ export default function App() {
   }, [])
 
   useEffect(() => () => clearTimeout(flashTimer.current), [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem(CONTACTED_STORAGE_KEY, JSON.stringify(contactedMap))
+    } catch {
+      // localStorage bisa diblokir; status tetap berlaku selama halaman dibuka.
+    }
+  }, [contactedMap])
 
   const referenceDate = realtime ? toDateInput(now) : manualDate
 
@@ -203,20 +234,22 @@ export default function App() {
       baseClients.map((client) => {
         const override = overrides[client.id]
         const greeting = override?.greeting ?? (greetingMode === 'auto' ? client.greeting : greetingMode)
+        const isContacted = Boolean(contactedMap[contactKey(fileName, monthName, year, client.id)])
         return {
           ...client,
           greeting,
           override,
+          isContacted,
           message: resolveMessage(client, { ...override, greeting }, bankText),
         }
       }),
-    [baseClients, overrides, bankText, greetingMode],
+    [baseClients, overrides, bankText, greetingMode, contactedMap, fileName, monthName, year],
   )
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return clients.filter((client) => {
-      if (onlyUnpaid && client.isPaid) return false
+      if (onlyUnpaid && (client.isPaid || client.isContacted)) return false
       if (!needle) return true
       return [
         client.displayName,
@@ -235,14 +268,16 @@ export default function App() {
 
   const stats = useMemo(() => {
     const paid = clients.filter((client) => client.isPaid).length
-    const overdue = clients.filter((client) => client.status === 'overdue').length
+    const contacted = clients.filter((client) => client.isContacted && !client.isPaid).length
+    const overdue = clients.filter((client) => client.status === 'overdue' && !client.isContacted).length
     return {
       blocks: parsed?.blocks.length || 0,
       shown: filtered.length,
       totalShown: filtered.reduce((sum, client) => sum + client.amount, 0),
       totalAll: clients.reduce((sum, client) => sum + client.amount, 0),
       paid,
-      unpaid: clients.length - paid,
+      contacted,
+      unpaid: clients.length - paid - contacted,
       overdue,
     }
   }, [filtered, clients, parsed])
@@ -253,6 +288,23 @@ export default function App() {
       if (!previous.has(id)) return previous
       const next = new Set(previous)
       next.delete(id)
+      return next
+    })
+  }
+
+  /** Dicatat saat tombol WhatsApp dipakai, lalu kartu keluar dari filter "belum bayar". */
+  const markContacted = (id) => {
+    const key = contactKey(fileName, monthName, year, id)
+    setContactedMap((previous) => (previous[key] ? previous : { ...previous, [key]: true }))
+  }
+
+  const resetContacted = () => {
+    const prefix = `${contactScope(fileName, monthName, year)}|`
+    setContactedMap((previous) => {
+      const next = { ...previous }
+      Object.keys(next).forEach((key) => {
+        if (key.startsWith(prefix)) delete next[key]
+      })
       return next
     })
   }
@@ -523,17 +575,27 @@ export default function App() {
                     <Landmark size={15} /> Rekening
                     <ChevronDown size={14} className={showBank ? 'rotate-180 transition' : 'transition'} />
                   </button>
-                  {(Object.keys(overrides).length > 0 || copied.size > 0) && (
+                  {stats.contacted > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetContacted}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-100"
+                    >
+                      <RotateCcw size={13} /> Reset status tagih ({stats.contacted})
+                    </button>
+                  )}
+                  {(Object.keys(overrides).length > 0 || copied.size > 0 || stats.contacted > 0) && (
                     <button
                       type="button"
                       onClick={() => {
                         setOverrides({})
                         setCopied(new Set())
                         setFlashId(null)
+                        resetContacted()
                       }}
                       className="pb-2.5 text-xs font-medium text-slate-400 hover:text-red-600"
                     >
-                      Reset edit & status salin
+                      Reset edit & status
                     </button>
                   )}
                 </div>
@@ -591,7 +653,7 @@ export default function App() {
                 icon={ClipboardCheck}
                 label="Belum bayar"
                 value={stats.unpaid}
-                hint={`${stats.overdue} sudah jatuh tempo`}
+                hint={`${stats.overdue} jatuh tempo${stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''}`}
                 tone="amber"
               />
             </section>
@@ -601,7 +663,8 @@ export default function App() {
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Template pesan</h2>
                   <p className="text-xs text-slate-500">
-                    {filtered.length} kartu ditampilkan · status dihitung per {referenceDate}
+                    {filtered.length} kartu ditampilkan
+                    {stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''} · status dihitung per {referenceDate}
                   </p>
                 </div>
                 <button
@@ -617,16 +680,19 @@ export default function App() {
 
               {filtered.length ? (
                 <div className="grid gap-4 lg:grid-cols-2">
-                  {filtered.map((client) => (
+                  {filtered.map((client, index) => (
                     <ClientCard
                       key={client.id}
+                      index={index}
                       client={client}
                       message={client.message}
                       override={client.override}
                       copied={copied.has(client.id)}
+                      contacted={client.isContacted}
                       flash={flashId === client.id}
                       onPatch={(patch) => patchClient(client.id, patch)}
                       onCopy={() => copyText(client.message, client.id)}
+                      onContact={() => markContacted(client.id)}
                       onReset={() => {
                         setOverrides((previous) => {
                           const next = { ...previous }
