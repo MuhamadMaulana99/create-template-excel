@@ -20,6 +20,7 @@ import {
   saveFileRecord,
   saveParsedData,
 } from './features/billing/services/workspaceStore.js'
+import { exportBillingReport } from './features/billing/services/reportExport.js'
 
 export default function App() {
   const [parsed, setParsed] = useState(null)
@@ -27,6 +28,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const previousDate = useRef(null)
 
   const settings = useBillingSettings()
@@ -217,9 +219,41 @@ export default function App() {
   const handleCopyAll = () =>
     status.copyText(list.filtered.map((client) => client.message).join('\n\n---\n\n'), 'all')
 
+  const handleExportExcel = useCallback(async () => {
+    if (!list.filtered.length || exporting) return
+    setExporting(true)
+    setError('')
+    try {
+      await exportBillingReport({
+        clients: list.clients,
+        fileName,
+        sheetName: parsed?.sheetName || '',
+        monthName: settings.monthName,
+        year: settings.year,
+        blockLabel: list.selectedBlock?.label || 'Semua Instansi/Blok',
+        referenceDate: settings.referenceDate,
+      })
+    } catch (err) {
+      setError(err?.message || 'Gagal membuat laporan Excel.')
+    } finally {
+      setExporting(false)
+    }
+  }, [
+    list.clients,
+    fileName,
+    parsed,
+    settings.monthName,
+    settings.year,
+    settings.referenceDate,
+    list.selectedBlock,
+    exporting,
+  ])
+
   const listActions = {
     copy: status.copyText,
     copyAll: handleCopyAll,
+    exportExcel: handleExportExcel,
+    exporting,
     whatsapp: status.openWhatsApp,
     patch: status.patchClient,
     reset: status.resetClient,

@@ -143,6 +143,7 @@ export function useClientList({
     hasActiveFilters,
     viewMode,
     setViewMode,
+    clients,
     visibleClients,
     filtered,
     remainingCount,

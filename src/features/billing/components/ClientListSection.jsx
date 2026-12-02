@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
+import CircularProgress from '@mui/material/CircularProgress'
 import InputAdornment from '@mui/material/InputAdornment'
 import Popover from '@mui/material/Popover'
 import Tab from '@mui/material/Tab'
@@ -8,7 +9,7 @@ import Tabs from '@mui/material/Tabs'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
-import { BadgeCheck, ClipboardCheck, LayoutGrid, List, ListFilter, Search } from 'lucide-react'
+import { BadgeCheck, ClipboardCheck, Download, LayoutGrid, List, ListFilter, Search } from 'lucide-react'
 import { PAGE_SIZE } from '../lib/constants.js'
 import ClientCard from './ClientCard.jsx'
 import ClientTableFilters from './ClientTableFilters.jsx'
@@ -203,6 +204,17 @@ export default function ClientListSection({
             }}
           >
             {flashId === 'all' ? 'Semua Tersalin!' : 'Salin Semua'}
+          </Button>
+          <Button
+            variant="contained"
+            disabled={!stats.total || actions.exporting}
+            onClick={actions.exportExcel}
+            startIcon={
+              actions.exporting ? <CircularProgress size={15} color="inherit" /> : <Download size={16} />
+            }
+            sx={{ flexShrink: 0 }}
+          >
+            {actions.exporting ? 'Menyiapkan…' : 'Export Excel'}
           </Button>
         </div>
 
