@@ -121,6 +121,17 @@ export function useClientList({
     setFilters(DEFAULT_TABLE_FILTERS)
   }, [])
 
+  const hydrateList = useCallback((next = {}) => {
+    if (['all', 'untagged', 'tagged', 'unpaid', 'paid'].includes(next.statusTab)) {
+      setStatusTab(next.statusTab)
+    }
+    if (typeof next.query === 'string') setQuery(next.query)
+    if (next.filters && typeof next.filters === 'object' && !Array.isArray(next.filters)) {
+      setFilters({ ...DEFAULT_TABLE_FILTERS, ...next.filters })
+    }
+    if (next.viewMode === 'cards' || next.viewMode === 'table') setViewMode(next.viewMode)
+  }, [])
+
   return {
     statusTab,
     setStatusTab,
@@ -140,5 +151,6 @@ export function useClientList({
     selectedBlock,
     loadMore,
     resetForUpload,
+    hydrateList,
   }
 }

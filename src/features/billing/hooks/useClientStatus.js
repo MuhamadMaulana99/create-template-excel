@@ -236,6 +236,19 @@ export function useClientStatus({ fileName, monthName, year, setError }) {
     clearTimeout(undoTimer.current)
   }, [])
 
+  const hydrateStatus = useCallback((next = {}) => {
+    if (next.overrides && typeof next.overrides === 'object' && !Array.isArray(next.overrides)) {
+      setOverrides(next.overrides)
+    }
+    if (next.contactedMap && typeof next.contactedMap === 'object' && !Array.isArray(next.contactedMap)) {
+      setContactedMap(next.contactedMap)
+      contactedMapRef.current = next.contactedMap
+    }
+    if (next.paymentMap && typeof next.paymentMap === 'object' && !Array.isArray(next.paymentMap)) {
+      setPaymentMap(next.paymentMap)
+    }
+  }, [])
+
   return {
     overrides,
     copied,
@@ -255,5 +268,6 @@ export function useClientStatus({ fileName, monthName, year, setError }) {
     copyText,
     undoMarkContacted,
     resetForUpload,
+    hydrateStatus,
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Button from '@mui/material/Button'
 import { AlertCircle, RotateCcw } from 'lucide-react'
 import Dropzone from './features/upload/components/Dropzone.jsx'
@@ -9,9 +9,16 @@ import BillingControls from './features/billing/components/BillingControls.jsx'
 import BillingSummary from './features/billing/components/BillingSummary.jsx'
 import ClientListSection from './features/billing/components/ClientListSection.jsx'
 import { preloadDateField } from './features/billing/components/dateFieldLazy.js'
+import { todayInputValue } from './features/billing/lib/format.js'
 import { useBillingSettings } from './features/billing/hooks/useBillingSettings.js'
 import { useClientStatus } from './features/billing/hooks/useClientStatus.js'
 import { useClientList } from './features/billing/hooks/useClientList.js'
+import { useWorkspaceSession } from './features/billing/hooks/useWorkspaceSession.js'
+import {
+  WORKSPACE_VERSION,
+  saveFileRecord,
+  saveParsedData,
+} from './features/billing/services/workspaceStore.js'
 
 export default function App() {
   const [parsed, setParsed] = useState(null)
@@ -42,6 +49,99 @@ export default function App() {
     paymentMap: status.paymentMap,
   })
 
+  const restoreWorkspace = useCallback(
+    (data, state, fileRecord) => {
+      if (!data?.parsed || !Array.isArray(data.parsed.clients)) return
+
+      const compatibleState =
+        state && (!state.fileName || state.fileName === data.fileName) ? state : null
+      const restoredSettings = { ...(compatibleState?.settings || {}) }
+
+      if (!data.parsed.months?.some((month) => month.name === restoredSettings.monthName)) {
+        restoredSettings.monthName = data.parsed.months?.[data.parsed.months.length - 1]?.name
+      }
+      const blockIds = ['all', ...(data.parsed.blocks || []).map((block) => block.id)]
+      if (!blockIds.includes(restoredSettings.blockId)) restoredSettings.blockId = 'all'
+
+      const fileInfo =
+        data.fileInfo ||
+        (fileRecord
+          ? {
+              name: fileRecord.name,
+              type: fileRecord.type,
+              lastModified: fileRecord.lastModified,
+              size: fileRecord.size,
+            }
+          : null)
+
+      setParsed(data.parsed)
+      setFileName(fileInfo?.name || data.fileName || '')
+      settings.hydrateSettings(restoredSettings)
+      status.hydrateStatus({
+        overrides: compatibleState?.overrides,
+        contactedMap: compatibleState?.contactedMap,
+        paymentMap: compatibleState?.paymentMap,
+      })
+      list.hydrateList(compatibleState || {})
+
+      const restoredRealtime = restoredSettings.realtime !== false
+      const restoredManualDate = restoredSettings.manualDate || todayInputValue()
+      previousDate.current = restoredRealtime ? todayInputValue() : restoredManualDate
+    },
+    [settings.hydrateSettings, status.hydrateStatus, list.hydrateList],
+  )
+
+  const sessionState = useMemo(
+    () => ({
+      version: WORKSPACE_VERSION,
+      savedAt: new Date().toISOString(),
+      fileName,
+      settings: {
+        blockId: settings.blockId,
+        monthName: settings.monthName,
+        year: settings.year,
+        realtime: settings.realtime,
+        manualDate: settings.manualDate,
+        fallbackDay: settings.fallbackDay,
+        greetingMode: settings.greetingMode,
+        bankText: settings.bankText,
+        showBank: settings.showBank,
+      },
+      overrides: status.overrides,
+      contactedMap: status.contactedMap,
+      paymentMap: status.paymentMap,
+      statusTab: list.statusTab,
+      query: list.query,
+      filters: list.filters,
+      viewMode: list.viewMode,
+    }),
+    [
+      fileName,
+      settings.blockId,
+      settings.monthName,
+      settings.year,
+      settings.realtime,
+      settings.manualDate,
+      settings.fallbackDay,
+      settings.greetingMode,
+      settings.bankText,
+      settings.showBank,
+      status.overrides,
+      status.contactedMap,
+      status.paymentMap,
+      list.statusTab,
+      list.query,
+      list.filters,
+      list.viewMode,
+    ],
+  )
+
+  const { restoring } = useWorkspaceSession({
+    state: sessionState,
+    enabled: Boolean(parsed),
+    onRestore: restoreWorkspace,
+  })
+
   useEffect(() => {
     if (previousDate.current == null) {
       previousDate.current = settings.referenceDate
@@ -65,12 +165,39 @@ export default function App() {
       preloadDateField().catch(() => {})
       try {
         const result = await parseExcelFile(file)
+        const fileInfo = {
+          name: file.name,
+          type: file.type,
+          lastModified: file.lastModified,
+          size: file.size,
+        }
         const todayValue = settings.resetForUpload(result.months)
         setParsed(result)
         setFileName(file.name)
         status.resetForUpload()
         list.resetForUpload()
         previousDate.current = todayValue
+
+        let fileBuffer = null
+        try {
+          fileBuffer = await file.arrayBuffer()
+        } catch {
+          // File tetap bisa dipakai walau buffer tidak tersedia untuk disimpan.
+        }
+
+        const saves = [
+          saveParsedData({
+            version: WORKSPACE_VERSION,
+            savedAt: new Date().toISOString(),
+            parsed: result,
+            fileName: file.name,
+            fileInfo,
+          }).catch(() => {}),
+        ]
+        if (fileBuffer) {
+          saves.push(saveFileRecord({ ...fileInfo, buffer: fileBuffer }).catch(() => {}))
+        }
+        await Promise.all(saves)
       } catch (err) {
         setError(err?.message || 'Gagal memparse file Excel.')
       } finally {
@@ -212,11 +339,11 @@ export default function App() {
         </div>
       )}
 
-      {loading && (
+      {(loading || restoring) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-sm">
           <div className="flex items-center gap-3 rounded-2xl bg-white px-6 py-4 text-sm font-semibold text-slate-700 shadow-xl">
             <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-200 border-t-emerald-600" />
-            Membaca laporan Excel…
+            {restoring ? 'Memuat sesi tersimpan…' : 'Membaca laporan Excel…'}
           </div>
         </div>
       )}

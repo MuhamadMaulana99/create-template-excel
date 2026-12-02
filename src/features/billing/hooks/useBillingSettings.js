@@ -47,6 +47,18 @@ export function useBillingSettings() {
     return todayValue
   }, [])
 
+  const hydrateSettings = useCallback((next = {}) => {
+    if (next.blockId) setBlockId(next.blockId)
+    if (next.monthName) setMonthName(next.monthName)
+    if (next.year) setYear(String(next.year))
+    if (typeof next.realtime === 'boolean') setRealtime(next.realtime)
+    if (next.manualDate) setManualDate(next.manualDate)
+    if (next.fallbackDay !== undefined && next.fallbackDay !== null) setFallbackDay(String(next.fallbackDay))
+    if (next.greetingMode) setGreetingMode(next.greetingMode)
+    if (typeof next.bankText === 'string') setBankText(next.bankText)
+    if (typeof next.showBank === 'boolean') setShowBank(next.showBank)
+  }, [])
+
   return {
     blockId,
     setBlockId,
@@ -68,5 +80,6 @@ export function useBillingSettings() {
     setShowBank,
     referenceDate,
     resetForUpload,
+    hydrateSettings,
   }
 }
