@@ -15,6 +15,8 @@ import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
+import Tab from '@mui/material/Tab'
+import Tabs from '@mui/material/Tabs'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import {
@@ -60,6 +62,7 @@ const currentMonthName = () => Object.keys(MONTH_INDEX).find((name) => MONTH_IND
 
 const CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v2'
 const LEGACY_CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v1'
+const PAYMENT_STORAGE_KEY = 'optik-ready-payment-v1'
 const VIEW_STORAGE_KEY = 'optik-ready-view-mode'
 const PAGE_SIZE = 30
 
@@ -98,6 +101,23 @@ function readContactedMap() {
     Object.entries(source).forEach(([key, value]) => {
       const log = normalizeContactLog(value)
       if (log) next[key] = log
+    })
+    return next
+  } catch {
+    return {}
+  }
+}
+
+function readPaymentMap() {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(PAYMENT_STORAGE_KEY)
+    if (!raw) return {}
+    const value = JSON.parse(raw)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+    const next = {}
+    Object.entries(value).forEach(([key, status]) => {
+      if (status === 'paid' || status === 'unpaid') next[key] = status
     })
     return next
   } catch {
@@ -179,7 +199,7 @@ export default function App() {
   const [today, setToday] = useState(todayInputValue)
   const [fallbackDay, setFallbackDay] = useState('14')
   const [greetingMode, setGreetingMode] = useState('auto')
-  const [onlyUnpaid, setOnlyUnpaid] = useState(true)
+  const [statusTab, setStatusTab] = useState('untagged')
   const [query, setQuery] = useState('')
   const [bankText, setBankText] = useState(DEFAULT_BANK_TEXT)
   const [showBank, setShowBank] = useState(false)
@@ -190,6 +210,7 @@ export default function App() {
   const [overrides, setOverrides] = useState({})
   const [copied, setCopied] = useState(() => new Set())
   const [contactedMap, setContactedMap] = useState(readContactedMap)
+  const [paymentMap, setPaymentMap] = useState(readPaymentMap)
   const [undoContact, setUndoContact] = useState(null)
   const [flashId, setFlashId] = useState(null)
   const flashTimer = useRef(null)
@@ -239,6 +260,15 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return
     try {
+      window.localStorage.setItem(PAYMENT_STORAGE_KEY, JSON.stringify(paymentMap))
+    } catch {
+      // Status pembayaran tetap berlaku selama halaman dibuka.
+    }
+  }, [paymentMap])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, viewMode)
     } catch {
       // Abaikan jika penyimpanan tampilan tidak tersedia.
@@ -271,6 +301,7 @@ export default function App() {
       setOverrides({})
       setCopied(new Set())
       setQuery('')
+      setStatusTab('untagged')
       setFlashId(null)
       setUndoContact(null)
       clearTimeout(undoTimer.current)
@@ -352,7 +383,9 @@ export default function App() {
     const nextClients = baseClients.map((client) => {
       const id = client.id
       const override = overrides[id]
-      const rawContact = contactedMap[`${scopePrefix}${encodeURIComponent(String(id))}`]
+      const clientKey = `${scopePrefix}${encodeURIComponent(String(id))}`
+      const rawContact = contactedMap[clientKey]
+      const rawPayment = paymentMap[clientKey]
       const cached = cache.get(id)
 
       if (
@@ -360,6 +393,7 @@ export default function App() {
         cached.base === client &&
         cached.override === override &&
         cached.rawContact === rawContact &&
+        cached.rawPayment === rawPayment &&
         cached.greetingMode === greetingMode &&
         cached.bankText === bankText
       ) {
@@ -371,19 +405,27 @@ export default function App() {
       const greeting =
         override?.greeting ?? (greetingMode === 'auto' ? greetingForName(effectiveName) : greetingMode)
       const contactLog = normalizeContactLog(rawContact)
+      const isPaid = rawPayment ? rawPayment === 'paid' : client.isPaid
+      const status = isPaid ? 'paid' : client.dueStatus
+      const ket = isPaid ? client.ket || (rawPayment === 'paid' ? 'Lunas manual' : '') : ''
+      const messageSource = { ...client, isPaid, status, ket }
       const nextClient = {
         ...client,
         greeting,
         override,
         contactLog,
+        isPaid,
+        status,
+        ket,
         isContacted: Boolean(contactLog),
-        message: resolveMessage(client, { ...override, greeting }, bankText),
+        message: resolveMessage(messageSource, { ...override, greeting }, bankText),
       }
 
       nextCache.set(id, {
         base: client,
         override,
         rawContact,
+        rawPayment,
         greetingMode,
         bankText,
         client: nextClient,
@@ -393,12 +435,15 @@ export default function App() {
 
     clientsCacheRef.current = nextCache
     return nextClients
-  }, [baseClients, overrides, bankText, greetingMode, contactedMap, fileName, monthName, year])
+  }, [baseClients, overrides, bankText, greetingMode, contactedMap, paymentMap, fileName, monthName, year])
 
   const filtered = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase()
     return clients.filter((client) => {
-      if (onlyUnpaid && (client.isPaid || client.isContacted)) return false
+      if (statusTab === 'untagged' && (client.isPaid || client.isContacted)) return false
+      if (statusTab === 'tagged' && (client.isPaid || !client.isContacted)) return false
+      if (statusTab === 'unpaid' && client.isPaid) return false
+      if (statusTab === 'paid' && !client.isPaid) return false
       if (!needle) return true
       return [
         client.displayName,
@@ -413,7 +458,7 @@ export default function App() {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(needle))
     })
-  }, [clients, onlyUnpaid, deferredQuery])
+  }, [clients, statusTab, deferredQuery])
 
   const visibleClients = useMemo(
     () => filtered.slice(0, visibleCount),
@@ -423,11 +468,12 @@ export default function App() {
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
-  }, [parsed, fileName, blockId, monthName, year, onlyUnpaid, deferredQuery])
+  }, [parsed, fileName, blockId, monthName, year, statusTab, deferredQuery])
 
   const stats = useMemo(() => {
     const paid = clients.filter((client) => client.isPaid).length
     const contacted = clients.filter((client) => client.isContacted && !client.isPaid).length
+    const untagged = clients.filter((client) => !client.isPaid && !client.isContacted).length
     const overdue = clients.filter((client) => client.status === 'overdue' && !client.isContacted).length
     return {
       blocks: parsed?.blocks.length || 0,
@@ -437,7 +483,8 @@ export default function App() {
       total: clients.length,
       paid,
       contacted,
-      unpaid: clients.length - paid - contacted,
+      untagged,
+      unpaid: clients.length - paid,
       overdue,
     }
   }, [filtered, clients, parsed])
@@ -510,11 +557,44 @@ export default function App() {
     [markContacted],
   )
 
-  const markManual = useCallback(
+  const unmarkContacted = useCallback(
+    (id) => {
+      const key = contactKey(fileName, monthName, year, id)
+      setContactedMap((previous) => {
+        if (!(key in previous)) return previous
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
+      setUndoContact(null)
+      clearTimeout(undoTimer.current)
+    },
+    [fileName, monthName, year],
+  )
+
+  const toggleContact = useCallback(
     (client) => {
+      if (client.isContacted) {
+        unmarkContacted(client.id)
+        return
+      }
       markContacted(client.id, 'manual', client.override?.name || client.displayName)
     },
-    [markContacted],
+    [markContacted, unmarkContacted],
+  )
+
+  const togglePayment = useCallback(
+    (client) => {
+      const key = contactKey(fileName, monthName, year, client.id)
+      setPaymentMap((previous) => ({ ...previous, [key]: client.isPaid ? 'unpaid' : 'paid' }))
+      setCopied((previous) => {
+        if (!previous.has(client.id)) return previous
+        const next = new Set(previous)
+        next.delete(client.id)
+        return next
+      })
+    },
+    [fileName, monthName, year],
   )
 
   const resetContacted = useCallback(() => {
@@ -529,6 +609,26 @@ export default function App() {
     setUndoContact(null)
     clearTimeout(undoTimer.current)
   }, [fileName, monthName, year])
+
+  const resetPayments = useCallback(() => {
+    const prefix = `${contactScope(fileName, monthName, year)}|`
+    setPaymentMap((previous) => {
+      const next = { ...previous }
+      let changed = false
+      Object.keys(next).forEach((key) => {
+        if (key.startsWith(prefix)) {
+          delete next[key]
+          changed = true
+        }
+      })
+      return changed ? next : previous
+    })
+  }, [fileName, monthName, year])
+
+  const hasPaymentOverride = useMemo(() => {
+    const prefix = `${contactScope(fileName, monthName, year)}|`
+    return Object.keys(paymentMap).some((key) => key.startsWith(prefix))
+  }, [paymentMap, fileName, monthName, year])
 
   const copyText = useCallback(async (text, id) => {
     try {
@@ -767,16 +867,6 @@ export default function App() {
                     label="Sinkron tanggal sekarang"
                     sx={{ mb: 0.5, mr: 0 }}
                   />
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={onlyUnpaid}
-                        onChange={(event) => setOnlyUnpaid(event.target.checked)}
-                      />
-                    }
-                    label="Hanya yang belum bayar"
-                    sx={{ mb: 0.5, mr: 0 }}
-                  />
                   <Button
                     variant="outlined"
                     color="inherit"
@@ -801,7 +891,10 @@ export default function App() {
                       Reset status tagih ({stats.contacted})
                     </Button>
                   )}
-                  {(Object.keys(overrides).length > 0 || copied.size > 0 || stats.contacted > 0) && (
+                  {(Object.keys(overrides).length > 0 ||
+                    copied.size > 0 ||
+                    stats.contacted > 0 ||
+                    hasPaymentOverride) && (
                     <Button
                       variant="text"
                       color="error"
@@ -811,6 +904,7 @@ export default function App() {
                         setCopied(new Set())
                         setFlashId(null)
                         resetContacted()
+                        resetPayments()
                       }}
                       sx={{ mb: 0.5, color: '#94a3b8' }}
                     >
@@ -881,7 +975,9 @@ export default function App() {
                 icon={ClipboardCheck}
                 label="Belum bayar"
                 value={stats.unpaid}
-                hint={`${stats.overdue} jatuh tempo${stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''}`}
+                hint={`${stats.overdue} jatuh tempo · ${stats.untagged} belum ditagih${
+                  stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''
+                }`}
                 tone="amber"
               />
             </section>
@@ -889,7 +985,7 @@ export default function App() {
             <ProgressBar
               paid={stats.paid}
               contacted={stats.contacted}
-              remaining={stats.unpaid}
+              remaining={stats.untagged}
               total={stats.total}
             />
 
@@ -898,8 +994,8 @@ export default function App() {
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Template pesan</h2>
                   <p className="text-xs text-slate-500">
-                    {filtered.length} {viewMode === 'table' ? 'baris' : 'kartu'} cocok
-                    {stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''} · status dihitung per {referenceDate}
+                    {filtered.length} {viewMode === 'table' ? 'baris' : 'kartu'} di tab ini · status tagih & bayar
+                    dihitung terpisah · acuan {referenceDate}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -937,6 +1033,29 @@ export default function App() {
                 </div>
               </div>
 
+              <Tabs
+                value={statusTab}
+                onChange={(event, value) => setStatusTab(value)}
+                variant="scrollable"
+                allowScrollButtonsMobile
+                aria-label="Status tagihan"
+                sx={{
+                  minHeight: 40,
+                  borderBottom: '1px solid #e2e8f0',
+                  '& .MuiTab-root': {
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    fontSize: '0.8125rem',
+                    minHeight: 40,
+                  },
+                }}
+              >
+                <Tab value="untagged" label={`Belum Ditagih (${stats.untagged})`} />
+                <Tab value="tagged" label={`Sudah Ditagih (${stats.contacted})`} />
+                <Tab value="unpaid" label={`Belum Bayar (${stats.unpaid})`} />
+                <Tab value="paid" label={`Sudah Bayar (${stats.paid})`} />
+              </Tabs>
+
               {filtered.length ? (
                 <>
                   {viewMode === 'cards' ? (
@@ -955,6 +1074,8 @@ export default function App() {
                           onCopy={copyText}
                           onWhatsApp={openWhatsApp}
                           onReset={resetClient}
+                          onToggleContact={toggleContact}
+                          onTogglePaid={togglePayment}
                         />
                       ))}
                     </div>
@@ -965,7 +1086,8 @@ export default function App() {
                       flashId={flashId}
                       onCopy={copyText}
                       onWhatsApp={openWhatsApp}
-                      onManual={markManual}
+                      onToggleContact={toggleContact}
+                      onTogglePaid={togglePayment}
                     />
                   )}
                   {remainingCount > 0 && (
@@ -990,7 +1112,7 @@ export default function App() {
                   <Search size={26} className="mx-auto text-slate-300" />
                   <p className="mt-3 font-semibold text-slate-700">Tidak ada klien yang ditampilkan</p>
                   <p className="mt-1 text-sm text-slate-500">
-                    Coba ganti instansi/bulan, matikan filter “hanya yang belum bayar”, atau ubah kata kunci.
+                    Coba ganti tab status, instansi/bulan, atau ubah kata kunci.
                   </p>
                 </div>
               )}

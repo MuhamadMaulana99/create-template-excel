@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import IconButton from '@mui/material/IconButton'
-import { Check, CheckCircle2, Clipboard, MessageCircle } from 'lucide-react'
+import { BadgeCheck, Check, CheckCircle2, Clipboard, MessageCircle, Undo2 } from 'lucide-react'
 import {
   formatContactHistory,
   formatContactSummary,
@@ -61,10 +61,42 @@ const MANUAL_ICON_SX = {
   },
 }
 
-const CompactTable = memo(function CompactTable({ clients, copied, flashId, onCopy, onWhatsApp, onManual }) {
+const CONTACT_UNDO_ICON_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #fde68a',
+  backgroundColor: '#fffbeb',
+  color: '#b45309',
+  '&:hover': { backgroundColor: '#fef3c7' },
+}
+
+const PAYMENT_ICON_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #a7f3d0',
+  backgroundColor: '#ecfdf5',
+  color: '#047857',
+  '&:hover': { backgroundColor: '#d1fae5' },
+}
+
+const PAYMENT_UNDO_ICON_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #fecaca',
+  backgroundColor: '#fef2f2',
+  color: '#b91c1c',
+  '&:hover': { backgroundColor: '#fee2e2' },
+}
+
+const CompactTable = memo(function CompactTable({
+  clients,
+  copied,
+  flashId,
+  onCopy,
+  onWhatsApp,
+  onToggleContact,
+  onTogglePaid,
+}) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <table className="min-w-[1040px] w-full border-collapse text-sm">
+      <table className="min-w-[1120px] w-full border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-slate-50">
           <tr className="border-b border-slate-200">
             <th className={TH}>No</th>
@@ -155,12 +187,21 @@ const CompactTable = memo(function CompactTable({ clients, copied, flashId, onCo
                     <IconButton
                       type="button"
                       size="small"
-                      title="Tandai sudah ditagih (manual)"
+                      title={client.isContacted ? 'Kembalikan ke belum ditagih' : 'Tandai sudah ditagih (manual)'}
                       disabled={client.isPaid}
-                      onClick={() => onManual(client)}
-                      sx={MANUAL_ICON_SX}
+                      onClick={() => onToggleContact(client)}
+                      sx={client.isContacted ? CONTACT_UNDO_ICON_SX : MANUAL_ICON_SX}
                     >
-                      <CheckCircle2 size={14} />
+                      {client.isContacted ? <Undo2 size={14} /> : <CheckCircle2 size={14} />}
+                    </IconButton>
+                    <IconButton
+                      type="button"
+                      size="small"
+                      title={client.isPaid ? 'Kembalikan ke belum bayar' : 'Tandai sudah bayar'}
+                      onClick={() => onTogglePaid(client)}
+                      sx={client.isPaid ? PAYMENT_UNDO_ICON_SX : PAYMENT_ICON_SX}
+                    >
+                      {client.isPaid ? <Undo2 size={14} /> : <BadgeCheck size={14} />}
                     </IconButton>
                   </div>
                 </td>

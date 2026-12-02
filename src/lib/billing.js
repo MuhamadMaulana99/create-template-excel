@@ -216,7 +216,8 @@ export function buildClients(parsed, settings) {
       const isPaid = ket.trim().length > 0 && !/^-+$/.test(ket.trim())
       const day = Math.min(client.payDay || fallbackDay || 1, daysInMonth)
       const dueDate = new Date(Number(year), monthIndex, day)
-      const status = isPaid ? 'paid' : reference >= dueDate ? 'overdue' : 'upcoming'
+      const dueStatus = reference >= dueDate ? 'overdue' : 'upcoming'
+      const status = isPaid ? 'paid' : dueStatus
       const dueDateText = formatDueDate(day, monthName, year)
       const order = client.monthOrder?.length ? client.monthOrder : parsed.months.map((month) => month.name)
       const selectedIndex = order.indexOf(monthName)
@@ -240,6 +241,7 @@ export function buildClients(parsed, settings) {
         isPaid,
         payDayUsed: day,
         dueDateText,
+        dueStatus,
         status,
         baseMessage: buildMessage({ status, name, greeting, nth, amount: amountText, dueDateText, ket, bankText }),
       }

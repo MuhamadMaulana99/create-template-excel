@@ -102,6 +102,8 @@ const RESET_BUTTON_SX = {
   '&:hover': { color: '#dc2626' },
 }
 
+const STATUS_ACTION_SX = { fontSize: '0.75rem' }
+
 function Detail({ icon: Icon, label, value, children }) {
   return (
     <div className="min-w-0">
@@ -126,6 +128,8 @@ const ClientCard = memo(function ClientCard({
   onCopy,
   onWhatsApp,
   onReset,
+  onToggleContact,
+  onTogglePaid,
 }) {
   const name = override?.name ?? client.displayName
   const greeting = override?.greeting ?? client.greeting
@@ -209,6 +213,33 @@ const ClientCard = memo(function ClientCard({
             </Detail>
           </div>
         )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {!client.isPaid && (
+          <Button
+            type="button"
+            size="small"
+            variant="outlined"
+            color={client.isContacted ? 'warning' : 'success'}
+            onClick={() => onToggleContact(client)}
+            startIcon={client.isContacted ? <RotateCcw size={13} /> : <CheckCircle2 size={13} />}
+            sx={STATUS_ACTION_SX}
+          >
+            {client.isContacted ? 'Batalkan tagih' : 'Tandai ditagih'}
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="small"
+          variant="outlined"
+          color={client.isPaid ? 'warning' : 'success'}
+          onClick={() => onTogglePaid(client)}
+          startIcon={client.isPaid ? <RotateCcw size={13} /> : <Wallet size={13} />}
+          sx={STATUS_ACTION_SX}
+        >
+          {client.isPaid ? 'Kembalikan ke belum bayar' : 'Tandai sudah bayar'}
+        </Button>
       </div>
 
       <div className="mt-4 flex items-center gap-2">
