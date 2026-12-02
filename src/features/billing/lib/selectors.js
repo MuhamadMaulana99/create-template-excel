@@ -80,12 +80,47 @@ export function deriveClientsWithCache({
   return { clients, cache: nextCache }
 }
 
-export function filterClients(clients, statusTab, needle) {
+export function filterClients(clients, statusTab, needle, filters = {}, referenceDate = '') {
+  const {
+    dueStatus = 'all',
+    dueFrom = '',
+    dueTo = '',
+    contactHistory = 'all',
+  } = filters
+
+  const contactCountFilters = {
+    'count-1': (count) => count === 1,
+    'count-2': (count) => count === 2,
+    'count-3': (count) => count === 3,
+    'count-4-plus': (count) => count >= 4,
+  }
+  const matchesContactCount = contactCountFilters[contactHistory]
+
+  let staleCutoff = null
+  if (contactHistory === 'stale') {
+    const reference = referenceDate ? new Date(`${referenceDate}T00:00:00`) : new Date()
+    if (!Number.isNaN(reference.getTime())) {
+      staleCutoff = new Date(reference.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()
+    }
+  }
+
   return clients.filter((client) => {
     if (statusTab === 'untagged' && (client.isPaid || client.isContacted)) return false
     if (statusTab === 'tagged' && (client.isPaid || !client.isContacted)) return false
     if (statusTab === 'unpaid' && client.isPaid) return false
     if (statusTab === 'paid' && !client.isPaid) return false
+
+    if (dueStatus !== 'all' && client.dueStatus !== dueStatus) return false
+    if (dueFrom && (client.dueDateValue || '') < dueFrom) return false
+    if (dueTo && (client.dueDateValue || '') > dueTo) return false
+
+    const contactCount = client.contactLog?.count || 0
+    const lastContactAt = client.contactLog?.lastAt || ''
+    if (matchesContactCount && !matchesContactCount(contactCount)) return false
+    if (contactHistory === 'stale') {
+      if (!lastContactAt || !staleCutoff || lastContactAt > staleCutoff) return false
+    }
+
     if (!needle) return true
     return [
       client.displayName,
@@ -100,6 +135,44 @@ export function filterClients(clients, statusTab, needle) {
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(needle))
   })
+}
+
+const clientName = (client) => String(client.override?.name ?? client.displayName ?? '').toLowerCase()
+const lastContactAt = (client) => client.contactLog?.lastAt || ''
+
+export function sortClients(clients, sortBy) {
+  if (!sortBy || sortBy === 'default') return clients
+
+  const sorted = [...clients]
+  switch (sortBy) {
+    case 'name-asc':
+      sorted.sort((a, b) => clientName(a).localeCompare(clientName(b), 'id'))
+      break
+    case 'name-desc':
+      sorted.sort((a, b) => clientName(b).localeCompare(clientName(a), 'id'))
+      break
+    case 'amount-asc':
+      sorted.sort((a, b) => a.amount - b.amount)
+      break
+    case 'amount-desc':
+      sorted.sort((a, b) => b.amount - a.amount)
+      break
+    case 'due-asc':
+      sorted.sort((a, b) => String(a.dueDateValue || '').localeCompare(String(b.dueDateValue || '')))
+      break
+    case 'due-desc':
+      sorted.sort((a, b) => String(b.dueDateValue || '').localeCompare(String(a.dueDateValue || '')))
+      break
+    case 'contact-asc':
+      sorted.sort((a, b) => lastContactAt(a).localeCompare(lastContactAt(b)))
+      break
+    case 'contact-desc':
+      sorted.sort((a, b) => lastContactAt(b).localeCompare(lastContactAt(a)))
+      break
+    default:
+      return clients
+  }
+  return sorted
 }
 
 export function computeStats(clients, filtered, parsed) {

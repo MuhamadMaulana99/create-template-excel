@@ -27,6 +27,7 @@ export function buildClients(parsed, settings) {
       const dueStatus = reference >= dueDate ? 'overdue' : 'upcoming'
       const status = isPaid ? 'paid' : dueStatus
       const dueDateText = formatDueDate(day, monthName, year)
+      const dueDateValue = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
       const order = client.monthOrder?.length ? client.monthOrder : parsed.months.map((month) => month.name)
       const selectedIndex = order.indexOf(monthName)
       const nth = order
@@ -49,6 +50,7 @@ export function buildClients(parsed, settings) {
         isPaid,
         payDayUsed: day,
         dueDateText,
+        dueDateValue,
         dueStatus,
         status,
         baseMessage: buildMessage({ status, name, greeting, nth, amount: amountText, dueDateText, ket, bankText }),

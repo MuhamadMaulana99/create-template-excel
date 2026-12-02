@@ -6,6 +6,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import { BadgeCheck, ClipboardCheck, LayoutGrid, List, Search } from 'lucide-react'
 import { PAGE_SIZE } from '../lib/constants.js'
 import ClientCard from './ClientCard.jsx'
+import ClientTableFilters from './ClientTableFilters.jsx'
 import CompactTable from './CompactTable.jsx'
 
 export default function ClientListSection({
@@ -20,6 +21,10 @@ export default function ClientListSection({
   onViewModeChange,
   flashId,
   copied,
+  filters,
+  onFilterChange,
+  onResetFilters,
+  hasActiveFilters,
   actions,
 }) {
   return (
@@ -84,11 +89,19 @@ export default function ClientListSection({
           },
         }}
       >
+        <Tab value="all" label={`Semua Data (${stats.total})`} />
         <Tab value="untagged" label={`Belum Ditagih (${stats.untagged})`} />
         <Tab value="tagged" label={`Sudah Ditagih (${stats.contacted})`} />
         <Tab value="unpaid" label={`Belum Bayar (${stats.unpaid})`} />
         <Tab value="paid" label={`Sudah Bayar (${stats.paid})`} />
       </Tabs>
+
+      <ClientTableFilters
+        filters={filters}
+        onChange={onFilterChange}
+        onReset={onResetFilters}
+        hasActiveFilters={hasActiveFilters}
+      />
 
       {filteredCount ? (
         <>
@@ -146,7 +159,7 @@ export default function ClientListSection({
           <Search size={26} className="mx-auto text-slate-300" />
           <p className="mt-3 font-semibold text-slate-700">Tidak ada klien yang ditampilkan</p>
           <p className="mt-1 text-sm text-slate-500">
-            Coba ganti tab status, instansi/bulan, atau ubah kata kunci.
+            Coba ganti tab status, filter lanjutan, instansi/bulan, atau ubah kata kunci.
           </p>
         </div>
       )}

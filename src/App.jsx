@@ -174,6 +174,10 @@ export default function App() {
               onViewModeChange={list.setViewMode}
               flashId={status.flashId}
               copied={status.copied}
+              filters={list.filters}
+              onFilterChange={list.updateFilter}
+              onResetFilters={list.resetFilters}
+              hasActiveFilters={list.hasActiveFilters}
               actions={listActions}
             />
           </>

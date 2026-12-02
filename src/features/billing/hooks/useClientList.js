@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { PAGE_SIZE } from '../lib/constants.js'
+import { DEFAULT_TABLE_FILTERS, PAGE_SIZE } from '../lib/constants.js'
 import { buildClients } from '../lib/clients.js'
 import { contactScope, readViewMode, VIEW_STORAGE_KEY } from '../lib/storage.js'
 import {
@@ -7,6 +7,7 @@ import {
   computeStats,
   deriveClientsWithCache,
   filterClients,
+  sortClients,
 } from '../lib/selectors.js'
 
 export function useClientList({
@@ -25,6 +26,7 @@ export function useClientList({
 }) {
   const [statusTab, setStatusTab] = useState('untagged')
   const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState(DEFAULT_TABLE_FILTERS)
   const [viewMode, setViewMode] = useState(readViewMode)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const deferredQuery = useDeferredValue(query)
@@ -84,23 +86,39 @@ export function useClientList({
 
   const filtered = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase()
-    return filterClients(clients, statusTab, needle)
-  }, [clients, statusTab, deferredQuery])
+    const result = filterClients(clients, statusTab, needle, filters, referenceDate)
+    return sortClients(result, filters.sortBy)
+  }, [clients, statusTab, deferredQuery, filters, referenceDate])
 
   const visibleClients = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount])
   const remainingCount = filtered.length - visibleClients.length
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
-  }, [parsed, fileName, blockId, monthName, year, statusTab, deferredQuery])
+  }, [parsed, fileName, blockId, monthName, year, statusTab, deferredQuery, filters])
 
   const stats = useMemo(() => computeStats(clients, filtered, parsed), [filtered, clients, parsed])
 
   const loadMore = () => setVisibleCount((count) => count + PAGE_SIZE)
 
+  const updateFilter = useCallback((key, value) => {
+    setFilters((previous) => {
+      if (previous[key] === value) return previous
+      return { ...previous, [key]: value }
+    })
+  }, [])
+
+  const resetFilters = useCallback(() => setFilters(DEFAULT_TABLE_FILTERS), [])
+
+  const hasActiveFilters = useMemo(
+    () => Object.keys(DEFAULT_TABLE_FILTERS).some((key) => filters[key] !== DEFAULT_TABLE_FILTERS[key]),
+    [filters],
+  )
+
   const resetForUpload = useCallback(() => {
     setStatusTab('untagged')
     setQuery('')
+    setFilters(DEFAULT_TABLE_FILTERS)
   }, [])
 
   return {
@@ -108,6 +126,10 @@ export function useClientList({
     setStatusTab,
     query,
     setQuery,
+    filters,
+    updateFilter,
+    resetFilters,
+    hasActiveFilters,
     viewMode,
     setViewMode,
     visibleClients,
