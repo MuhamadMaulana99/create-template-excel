@@ -1,14 +1,9 @@
 import { memo } from 'react'
 import IconButton from '@mui/material/IconButton'
 import { BadgeCheck, Check, CheckCircle2, Clipboard, MessageCircle, Undo2 } from 'lucide-react'
-import {
-  formatContactHistory,
-  formatContactSummary,
-  formatRupiah,
-  normalizePhone,
-  normalizeContactLog,
-  statusLabel,
-} from '../lib/billing.js'
+import { formatContactHistory, formatContactSummary, normalizeContactLog } from '../lib/contactLog.js'
+import { formatRupiah, normalizePhone } from '../lib/format.js'
+import { statusLabel } from '../lib/clients.js'
 
 const STATUS_STYLES = {
   overdue: 'bg-red-50 text-red-700 ring-red-200',

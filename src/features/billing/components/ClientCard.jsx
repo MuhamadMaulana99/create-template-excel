@@ -13,13 +13,9 @@ import {
   RotateCcw,
   Wallet,
 } from 'lucide-react'
-import {
-  formatContactHistory,
-  formatContactSummary,
-  normalizeContactLog,
-  normalizePhone,
-  statusLabel,
-} from '../lib/billing.js'
+import { formatContactHistory, formatContactSummary, normalizeContactLog } from '../lib/contactLog.js'
+import { normalizePhone } from '../lib/format.js'
+import { statusLabel } from '../lib/clients.js'
 
 const STATUS_STYLES = {
   overdue: 'bg-red-50 text-red-700 ring-red-200',

@@ -14,3 +14,6 @@ const MONTH_NAMES = [
 ]
 
 export const MONTH_INDEX = Object.fromEntries(MONTH_NAMES.map((name, index) => [name, index]))
+
+export const currentMonthName = () =>
+  Object.keys(MONTH_INDEX).find((name) => MONTH_INDEX[name] === new Date().getMonth())
