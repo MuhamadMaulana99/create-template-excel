@@ -8,7 +8,13 @@ import {
   RotateCcw,
   Wallet,
 } from 'lucide-react'
-import { normalizePhone, statusLabel } from '../lib/billing.js'
+import {
+  formatContactHistory,
+  formatContactSummary,
+  normalizeContactLog,
+  normalizePhone,
+  statusLabel,
+} from '../lib/billing.js'
 
 const STATUS_STYLES = {
   overdue: 'bg-red-50 text-red-700 ring-red-200',
@@ -39,12 +45,12 @@ export default function ClientCard({
   message,
   override,
   copied,
-  contacted,
+  contactLog,
   flash,
   index,
   onPatch,
   onCopy,
-  onContact,
+  onWhatsApp,
   onReset,
 }) {
   const name = override?.name ?? client.displayName
@@ -52,7 +58,10 @@ export default function ClientCard({
   const hasOverride = Boolean(override && Object.keys(override).length)
   const phone = normalizePhone(client.phone)
   const waUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : null
-  const needFollowUp = contacted && !client.isPaid
+  const log = normalizeContactLog(contactLog)
+  const needFollowUp = Boolean(log) && !client.isPaid
+  const contactSummary = formatContactSummary(log)
+  const contactHistory = formatContactHistory(log)
 
   return (
     <article className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
@@ -82,8 +91,11 @@ export default function ClientCard({
             </span>
           )}
           {needFollowUp && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
-              <CheckCircle2 size={12} /> Sudah Ditagih
+            <span
+              title={contactHistory || undefined}
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200"
+            >
+              <CheckCircle2 size={12} /> Sudah Ditagih{log.count > 1 ? ` ${log.count}×` : ''}
             </span>
           )}
           <span
@@ -189,8 +201,7 @@ export default function ClientCard({
             // penandaan tersimpan sebelum kartu hilang dari daftar.
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
             event.preventDefault()
-            window.open(waUrl, '_blank', 'noopener,noreferrer')
-            onContact(client.id)
+            onWhatsApp()
           }}
           className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
             waUrl
@@ -206,7 +217,7 @@ export default function ClientCard({
               needFollowUp ? 'text-amber-600' : 'text-emerald-600'
             }`}
           >
-            <CheckCircle2 size={14} /> {needFollowUp ? 'Sudah Ditagih' : 'Sudah Dicopy'}
+            <CheckCircle2 size={14} /> {needFollowUp ? contactSummary : 'Sudah Dicopy'}
           </span>
         )}
       </div>

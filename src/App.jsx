@@ -11,6 +11,8 @@ import {
   Glasses,
   Info,
   Landmark,
+  LayoutGrid,
+  List,
   Radio,
   RotateCcw,
   Search,
@@ -21,25 +23,60 @@ import {
 } from 'lucide-react'
 import Dropzone from './components/Dropzone.jsx'
 import ClientCard from './components/ClientCard.jsx'
+import CompactTable from './components/CompactTable.jsx'
+import ProgressBar from './components/ProgressBar.jsx'
 import { MONTH_INDEX, parseExcelFile } from './lib/excel.js'
 import {
   DEFAULT_BANK_TEXT,
+  MAX_CONTACT_HISTORY,
   buildClients,
   formatRupiah,
+  normalizeContactLog,
+  normalizePhone,
   resolveMessage,
   todayInputValue,
 } from './lib/billing.js'
 
 const currentMonthName = () => Object.keys(MONTH_INDEX).find((name) => MONTH_INDEX[name] === new Date().getMonth())
 
-const CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v1'
+const CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v2'
+const LEGACY_CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v1'
+const VIEW_STORAGE_KEY = 'optik-ready-view-mode'
+
+function readViewMode() {
+  if (typeof window === 'undefined') return 'cards'
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) === 'table' ? 'table' : 'cards'
+  } catch {
+    return 'cards'
+  }
+}
 
 function readContactedMap() {
   if (typeof window === 'undefined') return {}
   try {
-    const raw = window.localStorage.getItem(CONTACTED_STORAGE_KEY)
-    const value = raw ? JSON.parse(raw) : {}
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    const readStorage = (key) => {
+      const raw = window.localStorage.getItem(key)
+      if (raw === null) return { exists: false, value: {} }
+      try {
+        const value = JSON.parse(raw)
+        return {
+          exists: true,
+          value: value && typeof value === 'object' && !Array.isArray(value) ? value : {},
+        }
+      } catch {
+        return { exists: true, value: {} }
+      }
+    }
+    const stored = readStorage(CONTACTED_STORAGE_KEY)
+    const legacy = stored.exists ? null : readStorage(LEGACY_CONTACTED_STORAGE_KEY)
+    const source = stored.exists ? stored.value : legacy.value
+    const next = {}
+    Object.entries(source).forEach(([key, value]) => {
+      const log = normalizeContactLog(value)
+      if (log) next[key] = log
+    })
+    return next
   } catch {
     return {}
   }
@@ -126,12 +163,15 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [bankText, setBankText] = useState(DEFAULT_BANK_TEXT)
   const [showBank, setShowBank] = useState(false)
+  const [viewMode, setViewMode] = useState(readViewMode)
 
   const [overrides, setOverrides] = useState({})
   const [copied, setCopied] = useState(() => new Set())
   const [contactedMap, setContactedMap] = useState(readContactedMap)
+  const [undoContact, setUndoContact] = useState(null)
   const [flashId, setFlashId] = useState(null)
   const flashTimer = useRef(null)
+  const undoTimer = useRef(null)
   const previousDate = useRef(null)
 
   useEffect(() => {
@@ -139,7 +179,13 @@ export default function App() {
     return () => clearInterval(timer)
   }, [])
 
-  useEffect(() => () => clearTimeout(flashTimer.current), [])
+  useEffect(
+    () => () => {
+      clearTimeout(flashTimer.current)
+      clearTimeout(undoTimer.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -149,6 +195,15 @@ export default function App() {
       // localStorage bisa diblokir; status tetap berlaku selama halaman dibuka.
     }
   }, [contactedMap])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, viewMode)
+    } catch {
+      // Abaikan jika penyimpanan tampilan tidak tersedia.
+    }
+  }, [viewMode])
 
   const referenceDate = realtime ? toDateInput(now) : manualDate
 
@@ -173,6 +228,8 @@ export default function App() {
       setCopied(new Set())
       setQuery('')
       setFlashId(null)
+      setUndoContact(null)
+      clearTimeout(undoTimer.current)
       setRealtime(true)
       setManualDate(todayInputValue())
       setNow(new Date())
@@ -234,12 +291,13 @@ export default function App() {
       baseClients.map((client) => {
         const override = overrides[client.id]
         const greeting = override?.greeting ?? (greetingMode === 'auto' ? client.greeting : greetingMode)
-        const isContacted = Boolean(contactedMap[contactKey(fileName, monthName, year, client.id)])
+        const contactLog = normalizeContactLog(contactedMap[contactKey(fileName, monthName, year, client.id)])
         return {
           ...client,
           greeting,
           override,
-          isContacted,
+          contactLog,
+          isContacted: Boolean(contactLog),
           message: resolveMessage(client, { ...override, greeting }, bankText),
         }
       }),
@@ -275,6 +333,7 @@ export default function App() {
       shown: filtered.length,
       totalShown: filtered.reduce((sum, client) => sum + client.amount, 0),
       totalAll: clients.reduce((sum, client) => sum + client.amount, 0),
+      total: clients.length,
       paid,
       contacted,
       unpaid: clients.length - paid - contacted,
@@ -292,10 +351,45 @@ export default function App() {
     })
   }
 
-  /** Dicatat saat tombol WhatsApp dipakai, lalu kartu keluar dari filter "belum bayar". */
-  const markContacted = (id) => {
+  /** Dicatat saat WA dibuka atau penandaan manual; kartu keluar dari filter "belum bayar". */
+  const markContacted = (id, via = 'whatsapp', label = '') => {
     const key = contactKey(fileName, monthName, year, id)
-    setContactedMap((previous) => (previous[key] ? previous : { ...previous, [key]: true }))
+    const previousLog = normalizeContactLog(contactedMap[key])
+    const at = new Date().toISOString()
+    const nextLog = {
+      count: (previousLog?.count || 0) + 1,
+      lastAt: at,
+      via,
+      history: [...(previousLog?.history || []), { at, via }].slice(-MAX_CONTACT_HISTORY),
+    }
+    setContactedMap((previous) => ({ ...previous, [key]: nextLog }))
+    setUndoContact({ key, previousLog, label })
+    clearTimeout(undoTimer.current)
+    undoTimer.current = setTimeout(() => setUndoContact(null), 6000)
+  }
+
+  const undoMarkContacted = () => {
+    if (!undoContact) return
+    setContactedMap((previous) => {
+      const next = { ...previous }
+      if (undoContact.previousLog) next[undoContact.key] = undoContact.previousLog
+      else delete next[undoContact.key]
+      return next
+    })
+    setUndoContact(null)
+    clearTimeout(undoTimer.current)
+  }
+
+  const openWhatsApp = (client) => {
+    const phone = normalizePhone(client.phone)
+    if (!phone) return
+    const url = `https://wa.me/${phone}?text=${encodeURIComponent(client.message)}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+    markContacted(client.id, 'whatsapp', client.override?.name || client.displayName)
+  }
+
+  const markManual = (client) => {
+    markContacted(client.id, 'manual', client.override?.name || client.displayName)
   }
 
   const resetContacted = () => {
@@ -307,6 +401,8 @@ export default function App() {
       })
       return next
     })
+    setUndoContact(null)
+    clearTimeout(undoTimer.current)
   }
 
   const copyText = async (text, id) => {
@@ -658,56 +754,100 @@ export default function App() {
               />
             </section>
 
+            <ProgressBar
+              paid={stats.paid}
+              contacted={stats.contacted}
+              remaining={stats.unpaid}
+              total={stats.total}
+            />
+
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Template pesan</h2>
                   <p className="text-xs text-slate-500">
-                    {filtered.length} kartu ditampilkan
+                    {filtered.length} {viewMode === 'table' ? 'baris' : 'kartu'} ditampilkan
                     {stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''} · status dihitung per {referenceDate}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={!filtered.length}
-                  onClick={() => copyText(filtered.map((client) => client.message).join('\n\n---\n\n'), 'all')}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {flashId === 'all' ? <BadgeCheck size={16} className="text-emerald-600" /> : <ClipboardCheck size={16} />}
-                  {flashId === 'all' ? 'Semua Tersalin!' : 'Salin Semua'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('cards')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                        viewMode === 'cards' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                      }`}
+                    >
+                      <LayoutGrid size={14} /> Kartu
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('table')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                        viewMode === 'table' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                      }`}
+                    >
+                      <List size={14} /> Tabel
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!filtered.length}
+                    onClick={() => copyText(filtered.map((client) => client.message).join('\n\n---\n\n'), 'all')}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {flashId === 'all' ? (
+                      <BadgeCheck size={16} className="text-emerald-600" />
+                    ) : (
+                      <ClipboardCheck size={16} />
+                    )}
+                    {flashId === 'all' ? 'Semua Tersalin!' : 'Salin Semua'}
+                  </button>
+                </div>
               </div>
 
               {filtered.length ? (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {filtered.map((client, index) => (
-                    <ClientCard
-                      key={client.id}
-                      index={index}
-                      client={client}
-                      message={client.message}
-                      override={client.override}
-                      copied={copied.has(client.id)}
-                      contacted={client.isContacted}
-                      flash={flashId === client.id}
-                      onPatch={(patch) => patchClient(client.id, patch)}
-                      onCopy={() => copyText(client.message, client.id)}
-                      onContact={() => markContacted(client.id)}
-                      onReset={() => {
-                        setOverrides((previous) => {
-                          const next = { ...previous }
-                          delete next[client.id]
-                          return next
-                        })
-                        setCopied((previous) => {
-                          const next = new Set(previous)
-                          next.delete(client.id)
-                          return next
-                        })
-                      }}
-                    />
-                  ))}
-                </div>
+                viewMode === 'cards' ? (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {filtered.map((client, index) => (
+                      <ClientCard
+                        key={client.id}
+                        index={index}
+                        client={client}
+                        message={client.message}
+                        override={client.override}
+                        copied={copied.has(client.id)}
+                        contactLog={client.contactLog}
+                        flash={flashId === client.id}
+                        onPatch={(patch) => patchClient(client.id, patch)}
+                        onCopy={() => copyText(client.message, client.id)}
+                        onWhatsApp={() => openWhatsApp(client)}
+                        onReset={() => {
+                          setOverrides((previous) => {
+                            const next = { ...previous }
+                            delete next[client.id]
+                            return next
+                          })
+                          setCopied((previous) => {
+                            const next = new Set(previous)
+                            next.delete(client.id)
+                            return next
+                          })
+                        }}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <CompactTable
+                    clients={filtered}
+                    copied={copied}
+                    flashId={flashId}
+                    onCopy={(message, id) => copyText(message, id)}
+                    onWhatsApp={openWhatsApp}
+                    onManual={markManual}
+                  />
+                )
               ) : (
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
                   <Search size={26} className="mx-auto text-slate-300" />
@@ -725,6 +865,24 @@ export default function App() {
       <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-400">
         Seluruh data diproses di browser Anda · tidak ada file yang diunggah ke server
       </footer>
+
+      {undoContact && (
+        <div className="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl">
+          <RotateCcw size={16} className="shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1 truncate">
+            {undoContact.label
+              ? `${undoContact.label} ditandai sudah ditagih`
+              : 'Status penagihan diperbarui'}
+          </span>
+          <button
+            type="button"
+            onClick={undoMarkContacted}
+            className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+          >
+            Undo
+          </button>
+        </div>
+      )}
 
       {loading && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-sm">

@@ -25,12 +25,20 @@ npm run preview
    realtime (jam di header terus berjalan). Centang **Sinkron tanggal sekarang** untuk memakai
    tanggal manual jika diperlukan.
 4. Atur filter (default: hanya yang belum bayar / `KET` kosong) dan pencarian.
-5. Periksa kartu klien: setiap kartu diberi **nomor index urut**. Nama & sapaan bisa diubah, teks
+5. Lihat **Progres penagihan**: bar segmentasi menunjukkan `Sudah bayar`, `Sudah ditagih`, dan
+   `Belum ditagih` beserta persentasenya.
+6. Periksa kartu klien: setiap kartu diberi **nomor index urut**. Nama & sapaan bisa diubah, teks
    pesan bisa diedit manual, dan `No. Excel` tetap ditampilkan sebagai referensi.
-6. Klik **Copy Pesan** atau **WhatsApp**. Penanda **Sudah Dicopy** mencegah double kirim.
+7. Klik **Copy Pesan** atau **WhatsApp**. Penanda **Sudah Dicopy** mencegah double kirim.
    Setelah tombol **WhatsApp** diklik, klien otomatis ditandai **Sudah Ditagih** sehingga keluar
-   dari filter "hanya yang belum bayar" dan jumlah **Belum bayar** berkurang. Status ini disimpan
-   di browser per kombinasi file + bulan + tahun; tombol **Reset status tagih** mengembalikannya.
+   dari filter "hanya yang belum bayar" dan jumlah **Belum bayar** berkurang. Toast **Undo**
+   muncul beberapa detik untuk membatalkan penandaan.
+8. Riwayat penagihan disimpan per klien (jumlah, waktu terakhir, dan sumber `WA`/`Manual`), bukan
+   hanya `true/false`. Status lama dari versi sebelumnya otomatis dimigrasikan.
+9. Gunakan toggle **Kartu | Tabel** untuk berpindah ke mode tabel ringkas. Tabel menyediakan aksi
+   `Copy`, `WhatsApp`, dan **Tandai manual** tanpa harus membuka WA.
+10. Status & pilihan tampilan disimpan di browser per kombinasi file + bulan + tahun. Tombol
+    **Reset status tagih** mengembalikan status penagihan.
 
 ## Struktur Excel yang didukung
 
