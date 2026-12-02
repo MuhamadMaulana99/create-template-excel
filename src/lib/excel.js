@@ -15,8 +15,6 @@ const MONTH_ALIASES = {
   DESEMBER: ['DESEMBER', 'DECEMBER', 'DES', 'DEC'],
 }
 
-const MONTH_INDEX = Object.fromEntries(Object.keys(MONTH_ALIASES).map((name, i) => [name, i]))
-
 const clean = (value) => (value == null ? '' : String(value).trim())
 const upper = (value) => clean(value).replace(/\s+/g, ' ').toUpperCase()
 
@@ -284,19 +282,4 @@ export function parseWorkbook(arrayBuffer) {
   }
 }
 
-export function parseExcelFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      try {
-        resolve(parseWorkbook(reader.result))
-      } catch (error) {
-        reject(error)
-      }
-    }
-    reader.onerror = () => reject(new Error('Gagal membaca file. Silakan coba lagi.'))
-    reader.readAsArrayBuffer(file)
-  })
-}
 
-export { MONTH_INDEX }

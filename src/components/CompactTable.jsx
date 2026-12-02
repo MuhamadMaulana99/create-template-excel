@@ -1,3 +1,5 @@
+import { memo } from 'react'
+import IconButton from '@mui/material/IconButton'
 import { Check, CheckCircle2, Clipboard, MessageCircle } from 'lucide-react'
 import {
   formatContactHistory,
@@ -17,7 +19,49 @@ const STATUS_STYLES = {
 const TH = 'whitespace-nowrap px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500'
 const TD = 'whitespace-nowrap px-3 py-2.5 text-slate-700'
 
-export default function CompactTable({ clients, copied, flashId, onCopy, onWhatsApp, onManual }) {
+const COPY_ICON_IDLE_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #e2e8f0',
+  backgroundColor: '#ffffff',
+  color: '#64748b',
+  '&:hover': { backgroundColor: '#f8fafc', color: '#1e293b' },
+}
+
+const COPY_ICON_DONE_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #059669',
+  backgroundColor: '#059669',
+  color: '#ffffff',
+  '&:hover': { backgroundColor: '#047857', color: '#ffffff' },
+}
+
+const WA_ICON_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #a7f3d0',
+  backgroundColor: '#ecfdf5',
+  color: '#047857',
+  '&:hover': { backgroundColor: '#d1fae5' },
+  '&.Mui-disabled': {
+    borderColor: '#e2e8f0',
+    backgroundColor: '#f1f5f9',
+    color: '#94a3b8',
+  },
+}
+
+const MANUAL_ICON_SX = {
+  borderRadius: '0.5rem',
+  border: '1px solid #fde68a',
+  backgroundColor: '#ffffff',
+  color: '#d97706',
+  '&:hover': { backgroundColor: '#fffbeb' },
+  '&.Mui-disabled': {
+    borderColor: '#e2e8f0',
+    backgroundColor: '#f1f5f9',
+    color: '#94a3b8',
+  },
+}
+
+const CompactTable = memo(function CompactTable({ clients, copied, flashId, onCopy, onWhatsApp, onManual }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
       <table className="min-w-[1040px] w-full border-collapse text-sm">
@@ -89,36 +133,35 @@ export default function CompactTable({ clients, copied, flashId, onCopy, onWhats
                 </td>
                 <td className={`${TD} text-right`}>
                   <div className="inline-flex items-center gap-1">
-                    <button
+                    <IconButton
                       type="button"
+                      size="small"
                       title="Salin pesan"
                       onClick={() => onCopy(client.message, client.id)}
-                      className={`flex h-8 w-8 items-center justify-center rounded-lg ring-1 transition ${
-                        isCopied
-                          ? 'bg-emerald-600 text-white ring-emerald-600'
-                          : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50 hover:text-slate-800'
-                      }`}
+                      sx={isCopied ? COPY_ICON_DONE_SX : COPY_ICON_IDLE_SX}
                     >
                       {isCopied ? <Check size={14} /> : <Clipboard size={14} />}
-                    </button>
-                    <button
+                    </IconButton>
+                    <IconButton
                       type="button"
+                      size="small"
                       title={phone ? 'Buka WhatsApp' : 'No HP tidak tersedia'}
                       disabled={!phone}
                       onClick={() => onWhatsApp(client)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:ring-slate-200"
+                      sx={WA_ICON_SX}
                     >
                       <MessageCircle size={14} />
-                    </button>
-                    <button
+                    </IconButton>
+                    <IconButton
                       type="button"
+                      size="small"
                       title="Tandai sudah ditagih (manual)"
                       disabled={client.isPaid}
                       onClick={() => onManual(client)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-amber-600 ring-1 ring-amber-200 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:ring-slate-200"
+                      sx={MANUAL_ICON_SX}
                     >
                       <CheckCircle2 size={14} />
-                    </button>
+                    </IconButton>
                   </div>
                 </td>
               </tr>
@@ -128,4 +171,6 @@ export default function CompactTable({ clients, copied, flashId, onCopy, onWhats
       </table>
     </div>
   )
-}
+})
+
+export default CompactTable

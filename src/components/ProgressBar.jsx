@@ -1,4 +1,6 @@
-export default function ProgressBar({ paid = 0, contacted = 0, remaining = 0, total = 0 }) {
+import { memo } from 'react'
+
+function ProgressBar({ paid = 0, contacted = 0, remaining = 0, total = 0 }) {
   if (!total) return null
 
   const segments = [
@@ -52,3 +54,5 @@ export default function ProgressBar({ paid = 0, contacted = 0, remaining = 0, to
     </div>
   )
 }
+
+export default memo(ProgressBar)

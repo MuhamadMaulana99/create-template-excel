@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { FileSpreadsheet, UploadCloud } from 'lucide-react'
 
-export default function Dropzone({ onFile, compact = false, error }) {
+function Dropzone({ onFile, compact = false, error }) {
   const inputRef = useRef(null)
   const [dragging, setDragging] = useState(false)
 
@@ -70,3 +70,5 @@ export default function Dropzone({ onFile, compact = false, error }) {
     </div>
   )
 }
+
+export default memo(Dropzone)

@@ -1,4 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import Autocomplete from '@mui/material/Autocomplete'
+import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import MenuItem from '@mui/material/MenuItem'
+import TextField from '@mui/material/TextField'
+import ToggleButton from '@mui/material/ToggleButton'
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import {
   AlertCircle,
   BadgeCheck,
@@ -6,14 +24,12 @@ import {
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
-  Clock3,
   FileSpreadsheet,
   Glasses,
   Info,
   Landmark,
   LayoutGrid,
   List,
-  Radio,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -25,12 +41,15 @@ import Dropzone from './components/Dropzone.jsx'
 import ClientCard from './components/ClientCard.jsx'
 import CompactTable from './components/CompactTable.jsx'
 import ProgressBar from './components/ProgressBar.jsx'
-import { MONTH_INDEX, parseExcelFile } from './lib/excel.js'
+import { HeaderClock, RealtimeStatus } from './components/LiveClock.jsx'
+import { parseExcelFile } from './lib/excelClient.js'
+import { MONTH_INDEX } from './lib/months.js'
 import {
   DEFAULT_BANK_TEXT,
   MAX_CONTACT_HISTORY,
   buildClients,
   formatRupiah,
+  greetingForName,
   normalizeContactLog,
   normalizePhone,
   resolveMessage,
@@ -42,6 +61,10 @@ const currentMonthName = () => Object.keys(MONTH_INDEX).find((name) => MONTH_IND
 const CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v2'
 const LEGACY_CONTACTED_STORAGE_KEY = 'optik-ready-contacted-v1'
 const VIEW_STORAGE_KEY = 'optik-ready-view-mode'
+const PAGE_SIZE = 30
+
+/** Date picker dimuat terpisah agar bundle halaman awal tetap ringan. */
+const DateField = lazy(() => import('./components/DateField.jsx'))
 
 function readViewMode() {
   if (typeof window === 'undefined') return 'cards'
@@ -89,19 +112,15 @@ const contactScope = (fileName, monthName, year) =>
 const contactKey = (fileName, monthName, year, id) =>
   `${contactScope(fileName, monthName, year)}|${encodeURIComponent(String(id))}`
 
-function toDateInput(date) {
-  const pad = (value) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+const STAT_TONES = {
+  slate: 'bg-slate-100 text-slate-600',
+  emerald: 'bg-emerald-100 text-emerald-700',
+  blue: 'bg-blue-100 text-blue-700',
+  amber: 'bg-amber-100 text-amber-700',
+  violet: 'bg-violet-100 text-violet-700',
 }
 
-function StatCard({ icon: Icon, label, value, hint, tone }) {
-  const tones = {
-    slate: 'bg-slate-100 text-slate-600',
-    emerald: 'bg-emerald-100 text-emerald-700',
-    blue: 'bg-blue-100 text-blue-700',
-    amber: 'bg-amber-100 text-amber-700',
-    violet: 'bg-violet-100 text-violet-700',
-  }
+const StatCard = memo(function StatCard({ icon: Icon, label, value, hint, tone }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -110,13 +129,13 @@ function StatCard({ icon: Icon, label, value, hint, tone }) {
           <p className="mt-2 truncate text-2xl font-bold tracking-tight text-slate-900">{value}</p>
           {hint && <p className="mt-1 truncate text-xs text-slate-500">{hint}</p>}
         </div>
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tones[tone]}`}>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${STAT_TONES[tone]}`}>
           <Icon size={19} />
         </span>
       </div>
     </div>
   )
-}
+})
 
 function Field({ label, icon: Icon, children, className = '' }) {
   return (
@@ -130,8 +149,9 @@ function Field({ label, icon: Icon, children, className = '' }) {
   )
 }
 
-const inputClass =
-  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100'
+const fieldSx = {
+  '& .MuiOutlinedInput-root': { borderRadius: '0.75rem' },
+}
 
 function fallbackCopy(text) {
   const area = document.createElement('textarea')
@@ -156,7 +176,7 @@ export default function App() {
   const [year, setYear] = useState(String(new Date().getFullYear()))
   const [realtime, setRealtime] = useState(true)
   const [manualDate, setManualDate] = useState(todayInputValue())
-  const [now, setNow] = useState(() => new Date())
+  const [today, setToday] = useState(todayInputValue)
   const [fallbackDay, setFallbackDay] = useState('14')
   const [greetingMode, setGreetingMode] = useState('auto')
   const [onlyUnpaid, setOnlyUnpaid] = useState(true)
@@ -164,6 +184,8 @@ export default function App() {
   const [bankText, setBankText] = useState(DEFAULT_BANK_TEXT)
   const [showBank, setShowBank] = useState(false)
   const [viewMode, setViewMode] = useState(readViewMode)
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const deferredQuery = useDeferredValue(query)
 
   const [overrides, setOverrides] = useState({})
   const [copied, setCopied] = useState(() => new Set())
@@ -173,11 +195,29 @@ export default function App() {
   const flashTimer = useRef(null)
   const undoTimer = useRef(null)
   const previousDate = useRef(null)
+  const contactedMapRef = useRef(contactedMap)
+  const clientsCacheRef = useRef(new Map())
+
+  // Tanggal cukup diperbarui saat harinya benar-benar berganti, bukan tiap detik.
+  useEffect(() => {
+    const syncToday = () => {
+      const next = todayInputValue()
+      setToday((previous) => (previous === next ? previous : next))
+    }
+    syncToday()
+    const timer = setInterval(syncToday, 30_000)
+    window.addEventListener('focus', syncToday)
+    document.addEventListener('visibilitychange', syncToday)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', syncToday)
+      document.removeEventListener('visibilitychange', syncToday)
+    }
+  }, [])
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000)
-    return () => clearInterval(timer)
-  }, [])
+    contactedMapRef.current = contactedMap
+  }, [contactedMap])
 
   useEffect(
     () => () => {
@@ -205,23 +245,27 @@ export default function App() {
     }
   }, [viewMode])
 
-  const referenceDate = realtime ? toDateInput(now) : manualDate
+  const referenceDate = realtime ? today : manualDate
 
-  const handleFile = async (file) => {
+  const handleFile = useCallback(async (file) => {
     if (!/\.(xlsx|xls)$/i.test(file.name)) {
       setError('Format file tidak didukung. Gunakan file .xlsx atau .xls.')
       return
     }
     setLoading(true)
     setError('')
+    // Unduh date picker bersamaan dengan parsing agar dashboard tampil tanpa jeda.
+    import('./components/DateField.jsx').catch(() => {})
     try {
       const result = await parseExcelFile(file)
+      const current = currentMonthName()
+      const todayValue = todayInputValue()
       setParsed(result)
       setFileName(file.name)
       setBlockId('all')
       setMonthName(
-        result.months.some((month) => month.name === currentMonthName())
-          ? currentMonthName()
+        result.months.some((month) => month.name === current)
+          ? current
           : result.months[result.months.length - 1].name,
       )
       setOverrides({})
@@ -231,18 +275,18 @@ export default function App() {
       setUndoContact(null)
       clearTimeout(undoTimer.current)
       setRealtime(true)
-      setManualDate(todayInputValue())
-      setNow(new Date())
-      previousDate.current = toDateInput(new Date())
+      setManualDate(todayValue)
+      setToday(todayValue)
+      previousDate.current = todayValue
     } catch (err) {
       setError(err?.message || 'Gagal memparse file Excel.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   /** Perubahan yang memengaruhi isi pesan membuat salinan lama tidak relevan. */
-  const resetGenerated = () => {
+  const resetGenerated = useCallback(() => {
     setOverrides((previous) => {
       const next = {}
       Object.entries(previous).forEach(([id, value]) => {
@@ -253,7 +297,7 @@ export default function App() {
     })
     setCopied(new Set())
     setFlashId(null)
-  }
+  }, [])
 
   useEffect(() => {
     if (previousDate.current == null) {
@@ -264,7 +308,7 @@ export default function App() {
       previousDate.current = referenceDate
       resetGenerated()
     }
-  }, [referenceDate])
+  }, [referenceDate, resetGenerated])
 
   const scopedParsed = useMemo(() => {
     if (!parsed) return null
@@ -273,6 +317,16 @@ export default function App() {
       clients: parsed.clients.filter((client) => blockId === 'all' || client.blockId === blockId),
     }
   }, [parsed, blockId])
+
+  const blockOptions = useMemo(
+    () => [
+      { id: 'all', label: 'Semua Instansi/Blok' },
+      ...(parsed?.blocks ?? []).map((block) => ({ id: block.id, label: block.label })),
+    ],
+    [parsed],
+  )
+
+  const selectedBlock = blockOptions.find((option) => option.id === blockId) ?? blockOptions[0]
 
   const baseClients = useMemo(
     () =>
@@ -286,26 +340,63 @@ export default function App() {
     [scopedParsed, monthName, year, referenceDate, fallbackDay, bankText],
   )
 
-  const clients = useMemo(
-    () =>
-      baseClients.map((client) => {
-        const override = overrides[client.id]
-        const greeting = override?.greeting ?? (greetingMode === 'auto' ? client.greeting : greetingMode)
-        const contactLog = normalizeContactLog(contactedMap[contactKey(fileName, monthName, year, client.id)])
-        return {
-          ...client,
-          greeting,
-          override,
-          contactLog,
-          isContacted: Boolean(contactLog),
-          message: resolveMessage(client, { ...override, greeting }, bankText),
-        }
-      }),
-    [baseClients, overrides, bankText, greetingMode, contactedMap, fileName, monthName, year],
-  )
+  /**
+   * Objek klien dipertahankan selama datanya tidak berubah supaya React.memo
+   * pada ClientCard benar-benar melewati render kartu yang tidak terpengaruh.
+   */
+  const clients = useMemo(() => {
+    const cache = clientsCacheRef.current
+    const nextCache = new Map()
+    const scopePrefix = `${contactScope(fileName, monthName, year)}|`
+
+    const nextClients = baseClients.map((client) => {
+      const id = client.id
+      const override = overrides[id]
+      const rawContact = contactedMap[`${scopePrefix}${encodeURIComponent(String(id))}`]
+      const cached = cache.get(id)
+
+      if (
+        cached &&
+        cached.base === client &&
+        cached.override === override &&
+        cached.rawContact === rawContact &&
+        cached.greetingMode === greetingMode &&
+        cached.bankText === bankText
+      ) {
+        nextCache.set(id, cached)
+        return cached.client
+      }
+
+      const effectiveName = override?.name ?? client.displayName
+      const greeting =
+        override?.greeting ?? (greetingMode === 'auto' ? greetingForName(effectiveName) : greetingMode)
+      const contactLog = normalizeContactLog(rawContact)
+      const nextClient = {
+        ...client,
+        greeting,
+        override,
+        contactLog,
+        isContacted: Boolean(contactLog),
+        message: resolveMessage(client, { ...override, greeting }, bankText),
+      }
+
+      nextCache.set(id, {
+        base: client,
+        override,
+        rawContact,
+        greetingMode,
+        bankText,
+        client: nextClient,
+      })
+      return nextClient
+    })
+
+    clientsCacheRef.current = nextCache
+    return nextClients
+  }, [baseClients, overrides, bankText, greetingMode, contactedMap, fileName, monthName, year])
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase()
+    const needle = deferredQuery.trim().toLowerCase()
     return clients.filter((client) => {
       if (onlyUnpaid && (client.isPaid || client.isContacted)) return false
       if (!needle) return true
@@ -322,7 +413,17 @@ export default function App() {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(needle))
     })
-  }, [clients, onlyUnpaid, query])
+  }, [clients, onlyUnpaid, deferredQuery])
+
+  const visibleClients = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  )
+  const remainingCount = filtered.length - visibleClients.length
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE)
+  }, [parsed, fileName, blockId, monthName, year, onlyUnpaid, deferredQuery])
 
   const stats = useMemo(() => {
     const paid = clients.filter((client) => client.isPaid).length
@@ -341,7 +442,7 @@ export default function App() {
     }
   }, [filtered, clients, parsed])
 
-  const patchClient = (id, patch) => {
+  const patchClient = useCallback((id, patch) => {
     setOverrides((previous) => ({ ...previous, [id]: { ...previous[id], ...patch } }))
     setCopied((previous) => {
       if (!previous.has(id)) return previous
@@ -349,24 +450,42 @@ export default function App() {
       next.delete(id)
       return next
     })
-  }
+  }, [])
+
+  const resetClient = useCallback((id) => {
+    setOverrides((previous) => {
+      if (!(id in previous)) return previous
+      const next = { ...previous }
+      delete next[id]
+      return next
+    })
+    setCopied((previous) => {
+      if (!previous.has(id)) return previous
+      const next = new Set(previous)
+      next.delete(id)
+      return next
+    })
+  }, [])
 
   /** Dicatat saat WA dibuka atau penandaan manual; kartu keluar dari filter "belum bayar". */
-  const markContacted = (id, via = 'whatsapp', label = '') => {
-    const key = contactKey(fileName, monthName, year, id)
-    const previousLog = normalizeContactLog(contactedMap[key])
-    const at = new Date().toISOString()
-    const nextLog = {
-      count: (previousLog?.count || 0) + 1,
-      lastAt: at,
-      via,
-      history: [...(previousLog?.history || []), { at, via }].slice(-MAX_CONTACT_HISTORY),
-    }
-    setContactedMap((previous) => ({ ...previous, [key]: nextLog }))
-    setUndoContact({ key, previousLog, label })
-    clearTimeout(undoTimer.current)
-    undoTimer.current = setTimeout(() => setUndoContact(null), 6000)
-  }
+  const markContacted = useCallback(
+    (id, via = 'whatsapp', label = '') => {
+      const key = contactKey(fileName, monthName, year, id)
+      const previousLog = normalizeContactLog(contactedMapRef.current[key])
+      const at = new Date().toISOString()
+      const nextLog = {
+        count: (previousLog?.count || 0) + 1,
+        lastAt: at,
+        via,
+        history: [...(previousLog?.history || []), { at, via }].slice(-MAX_CONTACT_HISTORY),
+      }
+      setContactedMap((previous) => ({ ...previous, [key]: nextLog }))
+      setUndoContact({ key, previousLog, label })
+      clearTimeout(undoTimer.current)
+      undoTimer.current = setTimeout(() => setUndoContact(null), 6000)
+    },
+    [fileName, monthName, year],
+  )
 
   const undoMarkContacted = () => {
     if (!undoContact) return
@@ -380,19 +499,25 @@ export default function App() {
     clearTimeout(undoTimer.current)
   }
 
-  const openWhatsApp = (client) => {
-    const phone = normalizePhone(client.phone)
-    if (!phone) return
-    const url = `https://wa.me/${phone}?text=${encodeURIComponent(client.message)}`
-    window.open(url, '_blank', 'noopener,noreferrer')
-    markContacted(client.id, 'whatsapp', client.override?.name || client.displayName)
-  }
+  const openWhatsApp = useCallback(
+    (client) => {
+      const phone = normalizePhone(client.phone)
+      if (!phone) return
+      const url = `https://wa.me/${phone}?text=${encodeURIComponent(client.message)}`
+      window.open(url, '_blank', 'noopener,noreferrer')
+      markContacted(client.id, 'whatsapp', client.override?.name || client.displayName)
+    },
+    [markContacted],
+  )
 
-  const markManual = (client) => {
-    markContacted(client.id, 'manual', client.override?.name || client.displayName)
-  }
+  const markManual = useCallback(
+    (client) => {
+      markContacted(client.id, 'manual', client.override?.name || client.displayName)
+    },
+    [markContacted],
+  )
 
-  const resetContacted = () => {
+  const resetContacted = useCallback(() => {
     const prefix = `${contactScope(fileName, monthName, year)}|`
     setContactedMap((previous) => {
       const next = { ...previous }
@@ -403,9 +528,9 @@ export default function App() {
     })
     setUndoContact(null)
     clearTimeout(undoTimer.current)
-  }
+  }, [fileName, monthName, year])
 
-  const copyText = async (text, id) => {
+  const copyText = useCallback(async (text, id) => {
     try {
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
       else fallbackCopy(text)
@@ -416,7 +541,7 @@ export default function App() {
     } catch (err) {
       setError('Gagal menyalin teks. Coba pilih dan salin manual dari kolom preview.')
     }
-  }
+  }, [])
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50">
@@ -439,17 +564,7 @@ export default function App() {
             <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100">
               <Sparkles size={13} /> Siap pakai untuk WhatsApp
             </span>
-            <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600">
-              <Radio size={13} className={realtime ? 'text-emerald-600' : 'text-slate-400'} />
-              {now.toLocaleString('id-ID', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              })}
-            </span>
+            <HeaderClock realtime={realtime} />
           </div>
         </div>
       </header>
@@ -459,9 +574,9 @@ export default function App() {
           <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <AlertCircle size={18} className="mt-0.5 shrink-0" />
             <span className="flex-1">{error}</span>
-            <button type="button" onClick={() => setError('')} className="font-semibold hover:underline">
+            <Button type="button" size="small" color="error" onClick={() => setError('')}>
               Tutup
-            </button>
+            </Button>
           </div>
         )}
 
@@ -535,164 +650,172 @@ export default function App() {
                     <SlidersHorizontal size={17} className="text-emerald-600" />
                     <h2 className="text-sm font-bold text-slate-800">Kontrol tagihan</h2>
                   </div>
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                    <Clock3 size={13} />
-                    {realtime
-                      ? `Status realtime: ${referenceDate} · ${now.toLocaleTimeString('id-ID')}`
-                      : `Status manual: ${referenceDate}`}
-                  </p>
+                  <RealtimeStatus realtime={realtime} referenceDate={referenceDate} />
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Instansi / Blok" icon={Building2}>
-                    <select
-                      value={blockId}
-                      onChange={(event) => {
-                        setBlockId(event.target.value)
+                    <Autocomplete
+                      fullWidth
+                      disableClearable
+                      options={blockOptions}
+                      value={selectedBlock}
+                      onChange={(event, option) => {
+                        setBlockId(option?.id ?? 'all')
                         resetGenerated()
                       }}
-                      className={inputClass}
-                    >
-                      <option value="all">Semua Instansi/Blok</option>
-                      {parsed.blocks.map((block) => (
-                        <option key={block.id} value={block.id}>
-                          {block.label}
-                        </option>
-                      ))}
-                    </select>
+                      getOptionLabel={(option) => option.label}
+                      isOptionEqualToValue={(option, value) => option.id === value.id}
+                      renderInput={(params) => (
+                        <TextField {...params} placeholder="Cari instansi / blok…" sx={fieldSx} />
+                      )}
+                    />
                   </Field>
                   <Field label="Bulan tagihan" icon={CalendarDays}>
-                    <select
+                    <TextField
+                      select
                       value={monthName}
                       onChange={(event) => {
                         setMonthName(event.target.value)
                         resetGenerated()
                       }}
-                      className={inputClass}
+                      sx={fieldSx}
                     >
                       {parsed.months.map((month) => (
-                        <option key={month.name} value={month.name}>
+                        <MenuItem key={month.name} value={month.name}>
                           {month.name.charAt(0) + month.name.slice(1).toLowerCase()}
-                        </option>
+                        </MenuItem>
                       ))}
-                    </select>
+                    </TextField>
                   </Field>
                   <Field label="Tahun tagihan" icon={CalendarDays}>
-                    <input
+                    <TextField
                       type="number"
-                      min="2000"
-                      max="2100"
                       value={year}
                       onChange={(event) => {
                         setYear(event.target.value)
                         resetGenerated()
                       }}
-                      className={inputClass}
+                      sx={fieldSx}
+                      slotProps={{ htmlInput: { min: 2000, max: 2100 } }}
                     />
                   </Field>
                   <Field label="Tanggal acuan / hari ini" icon={CalendarDays}>
-                    <input
-                      type="date"
-                      value={referenceDate}
-                      onChange={(event) => {
-                        setRealtime(false)
-                        setManualDate(event.target.value)
-                        resetGenerated()
-                      }}
-                      className={inputClass}
-                    />
+                    <Suspense
+                      fallback={<TextField size="small" fullWidth value={referenceDate} disabled sx={fieldSx} />}
+                    >
+                      <DateField
+                        value={referenceDate}
+                        onChange={(value) => {
+                          setRealtime(false)
+                          setManualDate(value || todayInputValue())
+                          resetGenerated()
+                        }}
+                      />
+                    </Suspense>
                   </Field>
                   <Field label="Tgl jatuh tempo default" icon={CalendarDays}>
-                    <input
+                    <TextField
                       type="number"
-                      min="1"
-                      max="31"
                       value={fallbackDay}
                       onChange={(event) => {
                         setFallbackDay(event.target.value)
                         resetGenerated()
                       }}
-                      className={inputClass}
+                      sx={fieldSx}
+                      slotProps={{ htmlInput: { min: 1, max: 31 } }}
                     />
                     <span className="mt-1 block text-[11px] text-slate-400">Dipakai jika TGL BAYAR berisi “-”.</span>
                   </Field>
                   <Field label="Sapaan default" icon={Users}>
-                    <select
+                    <TextField
+                      select
                       value={greetingMode}
                       onChange={(event) => {
                         setGreetingMode(event.target.value)
                         resetGenerated()
                       }}
-                      className={inputClass}
+                      sx={fieldSx}
                     >
-                      <option value="auto">Otomatis</option>
-                      <option value="Bapak">Bapak</option>
-                      <option value="Ibu">Ibu</option>
-                      <option value="Bapak/Ibu">Bapak/Ibu</option>
-                    </select>
+                      <MenuItem value="auto">Otomatis</MenuItem>
+                      <MenuItem value="Bapak">Bapak</MenuItem>
+                      <MenuItem value="Ibu">Ibu</MenuItem>
+                      <MenuItem value="Bapak/Ibu">Bapak/Ibu</MenuItem>
+                    </TextField>
                   </Field>
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-end gap-4 border-t border-slate-100 pt-4">
                   <Field label="Cari nama / SPK / bagian / instansi / HP" icon={Search} className="min-w-[220px] flex-1">
-                    <input
+                    <TextField
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
                       placeholder="Ketik kata kunci…"
-                      className={inputClass}
+                      sx={fieldSx}
                     />
                   </Field>
-                  <label className="flex cursor-pointer items-center gap-2.5 pb-2.5 text-sm text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={realtime}
-                      onChange={(event) => {
-                        setRealtime(event.target.checked)
-                        resetGenerated()
-                      }}
-                      className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
-                    />
-                    Sinkron tanggal sekarang
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2.5 pb-2.5 text-sm text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={onlyUnpaid}
-                      onChange={(event) => setOnlyUnpaid(event.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
-                    />
-                    Hanya yang belum bayar
-                  </label>
-                  <button
-                    type="button"
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={realtime}
+                        onChange={(event) => {
+                          setRealtime(event.target.checked)
+                          resetGenerated()
+                        }}
+                      />
+                    }
+                    label="Sinkron tanggal sekarang"
+                    sx={{ mb: 0.5, mr: 0 }}
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={onlyUnpaid}
+                        onChange={(event) => setOnlyUnpaid(event.target.checked)}
+                      />
+                    }
+                    label="Hanya yang belum bayar"
+                    sx={{ mb: 0.5, mr: 0 }}
+                  />
+                  <Button
+                    variant="outlined"
+                    color="inherit"
                     onClick={() => setShowBank((value) => !value)}
-                    className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+                    startIcon={<Landmark size={15} />}
+                    endIcon={
+                      <ChevronDown size={14} className={showBank ? 'rotate-180 transition' : 'transition'} />
+                    }
+                    sx={{ mb: 0.5, borderColor: '#e2e8f0', color: '#475569' }}
                   >
-                    <Landmark size={15} /> Rekening
-                    <ChevronDown size={14} className={showBank ? 'rotate-180 transition' : 'transition'} />
-                  </button>
+                    Rekening
+                  </Button>
                   {stats.contacted > 0 && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="outlined"
+                      color="warning"
+                      size="small"
                       onClick={resetContacted}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-100"
+                      startIcon={<RotateCcw size={13} />}
+                      sx={{ mb: 0.5 }}
                     >
-                      <RotateCcw size={13} /> Reset status tagih ({stats.contacted})
-                    </button>
+                      Reset status tagih ({stats.contacted})
+                    </Button>
                   )}
                   {(Object.keys(overrides).length > 0 || copied.size > 0 || stats.contacted > 0) && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="text"
+                      color="error"
+                      size="small"
                       onClick={() => {
                         setOverrides({})
                         setCopied(new Set())
                         setFlashId(null)
                         resetContacted()
                       }}
-                      className="pb-2.5 text-xs font-medium text-slate-400 hover:text-red-600"
+                      sx={{ mb: 0.5, color: '#94a3b8' }}
                     >
                       Reset edit & status
-                    </button>
+                    </Button>
                   )}
                 </div>
 
@@ -701,15 +824,24 @@ export default function App() {
                     <p className="mb-2 text-xs font-semibold text-slate-600">
                       Teks daftar rekening (kosongkan untuk memakai default)
                     </p>
-                    <textarea
+                    <TextField
                       value={bankText}
                       onChange={(event) => {
                         setBankText(event.target.value)
                         resetGenerated()
                       }}
+                      multiline
                       rows={5}
                       spellCheck={false}
-                      className={`${inputClass} resize-y font-mono text-xs leading-6`}
+                      sx={{
+                        ...fieldSx,
+                        '& .MuiInputBase-input': {
+                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                          fontSize: '0.75rem',
+                          lineHeight: '1.5rem',
+                          resize: 'vertical',
+                        },
+                      }}
                     />
                   </div>
                 )}
@@ -766,88 +898,93 @@ export default function App() {
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Template pesan</h2>
                   <p className="text-xs text-slate-500">
-                    {filtered.length} {viewMode === 'table' ? 'baris' : 'kartu'} ditampilkan
+                    {filtered.length} {viewMode === 'table' ? 'baris' : 'kartu'} cocok
                     {stats.contacted ? ` · ${stats.contacted} sudah ditagih` : ''} · status dihitung per {referenceDate}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('cards')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                        viewMode === 'cards' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                      }`}
-                    >
-                      <LayoutGrid size={14} /> Kartu
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('table')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                        viewMode === 'table' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                      }`}
-                    >
-                      <List size={14} /> Tabel
-                    </button>
-                  </div>
-                  <button
-                    type="button"
+                  <ToggleButtonGroup
+                    exclusive
+                    size="small"
+                    value={viewMode}
+                    onChange={(event, value) => {
+                      if (value) setViewMode(value)
+                    }}
+                  >
+                    <ToggleButton value="cards">
+                      <LayoutGrid size={14} className="mr-1.5" /> Kartu
+                    </ToggleButton>
+                    <ToggleButton value="table">
+                      <List size={14} className="mr-1.5" /> Tabel
+                    </ToggleButton>
+                  </ToggleButtonGroup>
+                  <Button
+                    variant="outlined"
+                    color="inherit"
                     disabled={!filtered.length}
                     onClick={() => copyText(filtered.map((client) => client.message).join('\n\n---\n\n'), 'all')}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    startIcon={
+                      flashId === 'all' ? (
+                        <BadgeCheck size={16} color="#059669" />
+                      ) : (
+                        <ClipboardCheck size={16} />
+                      )
+                    }
+                    sx={{ borderColor: '#e2e8f0', color: '#334155', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }}
                   >
-                    {flashId === 'all' ? (
-                      <BadgeCheck size={16} className="text-emerald-600" />
-                    ) : (
-                      <ClipboardCheck size={16} />
-                    )}
                     {flashId === 'all' ? 'Semua Tersalin!' : 'Salin Semua'}
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {filtered.length ? (
-                viewMode === 'cards' ? (
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    {filtered.map((client, index) => (
-                      <ClientCard
-                        key={client.id}
-                        index={index}
-                        client={client}
-                        message={client.message}
-                        override={client.override}
-                        copied={copied.has(client.id)}
-                        contactLog={client.contactLog}
-                        flash={flashId === client.id}
-                        onPatch={(patch) => patchClient(client.id, patch)}
-                        onCopy={() => copyText(client.message, client.id)}
-                        onWhatsApp={() => openWhatsApp(client)}
-                        onReset={() => {
-                          setOverrides((previous) => {
-                            const next = { ...previous }
-                            delete next[client.id]
-                            return next
-                          })
-                          setCopied((previous) => {
-                            const next = new Set(previous)
-                            next.delete(client.id)
-                            return next
-                          })
-                        }}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <CompactTable
-                    clients={filtered}
-                    copied={copied}
-                    flashId={flashId}
-                    onCopy={(message, id) => copyText(message, id)}
-                    onWhatsApp={openWhatsApp}
-                    onManual={markManual}
-                  />
-                )
+                <>
+                  {viewMode === 'cards' ? (
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      {visibleClients.map((client, index) => (
+                        <ClientCard
+                          key={client.id}
+                          index={index}
+                          client={client}
+                          message={client.message}
+                          override={client.override}
+                          copied={copied.has(client.id)}
+                          contactLog={client.contactLog}
+                          flash={flashId === client.id}
+                          onPatch={patchClient}
+                          onCopy={copyText}
+                          onWhatsApp={openWhatsApp}
+                          onReset={resetClient}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <CompactTable
+                      clients={visibleClients}
+                      copied={copied}
+                      flashId={flashId}
+                      onCopy={copyText}
+                      onWhatsApp={openWhatsApp}
+                      onManual={markManual}
+                    />
+                  )}
+                  {remainingCount > 0 && (
+                    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-white/70 px-4 py-5">
+                      <p className="text-xs text-slate-500">
+                        Menampilkan {visibleClients.length} dari {filtered.length}{' '}
+                        {viewMode === 'table' ? 'baris' : 'kartu'}
+                      </p>
+                      <Button
+                        variant="outlined"
+                        color="inherit"
+                        onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                        sx={{ borderColor: '#e2e8f0', color: '#334155' }}
+                      >
+                        Tampilkan {Math.min(PAGE_SIZE, remainingCount)} lagi
+                      </Button>
+                    </div>
+                  )}
+                </>
               ) : (
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
                   <Search size={26} className="mx-auto text-slate-300" />
@@ -874,13 +1011,19 @@ export default function App() {
               ? `${undoContact.label} ditandai sudah ditagih`
               : 'Status penagihan diperbarui'}
           </span>
-          <button
+          <Button
             type="button"
+            size="small"
             onClick={undoMarkContacted}
-            className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+            sx={{
+              flexShrink: 0,
+              color: '#ffffff',
+              backgroundColor: 'rgba(255,255,255,0.12)',
+              '&:hover': { backgroundColor: 'rgba(255,255,255,0.22)' },
+            }}
           >
             Undo
-          </button>
+          </Button>
         </div>
       )}
 

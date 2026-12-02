@@ -1,3 +1,8 @@
+import { memo } from 'react'
+import Button from '@mui/material/Button'
+import TextField from '@mui/material/TextField'
+import ToggleButton from '@mui/material/ToggleButton'
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import {
   CalendarDays,
   Check,
@@ -28,6 +33,75 @@ const STATUS_DOT = {
   paid: 'bg-emerald-500',
 }
 
+const NAME_FIELD_SX = {
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '0.75rem',
+    backgroundColor: '#f8fafc',
+    '&:hover': { backgroundColor: '#ffffff' },
+    '&.Mui-focused': { backgroundColor: '#ffffff' },
+  },
+  '& .MuiInputBase-input': { fontWeight: 600, color: '#1e293b' },
+}
+
+const MESSAGE_FIELD_SX = {
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '0.75rem',
+    backgroundColor: 'rgba(248,250,252,0.8)',
+    alignItems: 'flex-start',
+    '&:hover': { backgroundColor: '#ffffff' },
+    '&.Mui-focused': { backgroundColor: '#ffffff' },
+  },
+  '& .MuiInputBase-input': {
+    fontSize: '12.5px',
+    lineHeight: '24px',
+    color: '#334155',
+    resize: 'vertical',
+  },
+}
+
+const COPY_BUTTON_BASE_SX = {
+  flex: 1,
+  py: 1.25,
+  color: '#ffffff',
+  '&:active': { transform: 'scale(0.98)' },
+}
+
+const COPY_BUTTON_IDLE_SX = {
+  ...COPY_BUTTON_BASE_SX,
+  backgroundColor: '#0f172a',
+  '&:hover': { backgroundColor: '#334155' },
+}
+
+const COPY_BUTTON_DONE_SX = {
+  ...COPY_BUTTON_BASE_SX,
+  backgroundColor: '#059669',
+  '&:hover': { backgroundColor: '#047857' },
+}
+
+const WA_BUTTON_SX = {
+  py: 1.25,
+  backgroundColor: '#ecfdf5',
+  borderColor: '#a7f3d0',
+  color: '#047857',
+  '&:hover': { backgroundColor: '#d1fae5' },
+}
+
+const WA_DISABLED_SX = {
+  py: 1.25,
+  cursor: 'not-allowed',
+  backgroundColor: '#f1f5f9',
+  borderColor: '#f1f5f9',
+  color: '#94a3b8',
+  pointerEvents: 'none',
+}
+
+const RESET_BUTTON_SX = {
+  ml: 'auto',
+  minWidth: 0,
+  color: '#94a3b8',
+  '&:hover': { color: '#dc2626' },
+}
+
 function Detail({ icon: Icon, label, value, children }) {
   return (
     <div className="min-w-0">
@@ -40,7 +114,7 @@ function Detail({ icon: Icon, label, value, children }) {
   )
 }
 
-export default function ClientCard({
+const ClientCard = memo(function ClientCard({
   client,
   message,
   override,
@@ -111,11 +185,12 @@ export default function ClientCard({
         <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
           <PencilLine size={12} /> Nama klien
         </label>
-        <input
+        <TextField
           value={name}
-          onChange={(event) => onPatch({ name: event.target.value })}
+          onChange={(event) => onPatch(client.id, { name: event.target.value })}
           placeholder="Nama klien"
-          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-100"
+          slotProps={{ htmlInput: { 'aria-label': 'Nama klien' } }}
+          sx={NAME_FIELD_SX}
         />
       </div>
 
@@ -138,28 +213,30 @@ export default function ClientCard({
 
       <div className="mt-4 flex items-center gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Sapaan</span>
-        <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={greeting}
+          onChange={(event, value) => {
+            if (value) onPatch(client.id, { greeting: value })
+          }}
+        >
           {['Bapak', 'Ibu', 'Bapak/Ibu'].map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => onPatch({ greeting: option })}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                greeting === option ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
+            <ToggleButton key={option} value={option}>
               {option}
-            </button>
+            </ToggleButton>
           ))}
-        </div>
+        </ToggleButtonGroup>
         {hasOverride && (
-          <button
+          <Button
             type="button"
-            onClick={onReset}
-            className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-red-600"
+            size="small"
+            onClick={() => onReset(client.id)}
+            startIcon={<RotateCcw size={12} />}
+            sx={RESET_BUTTON_SX}
           >
-            <RotateCcw size={12} /> Reset
-          </button>
+            Reset
+          </Button>
         )}
       </div>
 
@@ -167,26 +244,30 @@ export default function ClientCard({
         <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
           Preview pesan <span className="font-normal normal-case text-slate-400">· bisa diedit manual</span>
         </label>
-        <textarea
+        <TextField
           value={message}
-          onChange={(event) => onPatch({ message: event.target.value })}
+          onChange={(event) => onPatch(client.id, { message: event.target.value })}
           spellCheck={false}
-          className="h-64 w-full resize-y rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-[12.5px] leading-6 text-slate-700 outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-100"
+          multiline
+          minRows={10}
+          fullWidth
+          slotProps={{ htmlInput: { 'aria-label': 'Preview pesan' } }}
+          sx={MESSAGE_FIELD_SX}
         />
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-        <button
+        <Button
           type="button"
-          onClick={onCopy}
-          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-[0.98] ${
-            flash ? 'bg-emerald-600' : 'bg-slate-900 hover:bg-slate-700'
-          }`}
+          variant="contained"
+          onClick={() => onCopy(message, client.id)}
+          startIcon={flash ? <Check size={16} /> : <Clipboard size={16} />}
+          sx={flash ? COPY_BUTTON_DONE_SX : COPY_BUTTON_IDLE_SX}
         >
-          {flash ? <Check size={16} /> : <Clipboard size={16} />}
           {flash ? 'Tersalin!' : 'Copy Pesan'}
-        </button>
-        <a
+        </Button>
+        <Button
+          component="a"
           href={waUrl || undefined}
           target="_blank"
           rel="noopener noreferrer"
@@ -201,16 +282,15 @@ export default function ClientCard({
             // penandaan tersimpan sebelum kartu hilang dari daftar.
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
             event.preventDefault()
-            onWhatsApp()
+            onWhatsApp(client)
           }}
-          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-            waUrl
-              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100'
-              : 'cursor-not-allowed bg-slate-100 text-slate-400'
-          }`}
+          variant="outlined"
+          color="success"
+          startIcon={<MessageCircle size={16} />}
+          sx={waUrl ? WA_BUTTON_SX : WA_DISABLED_SX}
         >
-          <MessageCircle size={16} /> WhatsApp
-        </a>
+          WhatsApp
+        </Button>
         {(copied || needFollowUp) && (
           <span
             className={`inline-flex w-full items-center justify-center gap-1.5 text-xs font-medium ${
@@ -223,4 +303,6 @@ export default function ClientCard({
       </div>
     </article>
   )
-}
+})
+
+export default ClientCard
