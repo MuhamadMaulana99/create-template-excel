@@ -13,7 +13,7 @@ function ProgressBar({ paid = 0, contacted = 0, remaining = 0, total = 0 }) {
   const percent = Math.round((done / total) * 100)
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm font-bold text-slate-800">Progres penagihan</p>
@@ -21,7 +21,7 @@ function ProgressBar({ paid = 0, contacted = 0, remaining = 0, total = 0 }) {
             {done} dari {total} klien sudah ada tindak lanjut · {percent}%
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium text-slate-500">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-slate-500">
           {segments.map((segment) => (
             <span key={segment.key} className="inline-flex items-center gap-1.5">
               <span className={`h-2 w-2 rounded-full ${segment.dot}`} />

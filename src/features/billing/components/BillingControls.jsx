@@ -1,20 +1,8 @@
 import { Suspense } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
-import Button from '@mui/material/Button'
-import Checkbox from '@mui/material/Checkbox'
-import FormControlLabel from '@mui/material/FormControlLabel'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
-import {
-  Building2,
-  CalendarDays,
-  ChevronDown,
-  Landmark,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-  Users,
-} from 'lucide-react'
+import { Building2, CalendarDays, SlidersHorizontal } from 'lucide-react'
 import Field from '../../../components/ui/Field.jsx'
 import { RealtimeStatus } from '../../../components/ui/LiveClock.jsx'
 import { todayInputValue } from '../lib/format.js'
@@ -29,13 +17,7 @@ export default function BillingControls({
   settings,
   blockOptions,
   selectedBlock,
-  query,
-  setQuery,
-  stats,
-  showResetAll,
   onResetGenerated,
-  onResetContacted,
-  onResetAllStatus,
 }) {
   const {
     setBlockId,
@@ -47,19 +29,11 @@ export default function BillingControls({
     setRealtime,
     setManualDate,
     referenceDate,
-    fallbackDay,
-    setFallbackDay,
-    greetingMode,
-    setGreetingMode,
-    bankText,
-    setBankText,
-    showBank,
-    setShowBank,
   } = settings
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <SlidersHorizontal size={17} className="text-emerald-600" />
           <h2 className="text-sm font-bold text-slate-800">Kontrol tagihan</h2>
@@ -67,7 +41,7 @@ export default function BillingControls({
         <RealtimeStatus realtime={realtime} referenceDate={referenceDate} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Instansi / Blok" icon={Building2}>
           <Autocomplete
             fullWidth
@@ -126,120 +100,7 @@ export default function BillingControls({
             />
           </Suspense>
         </Field>
-        <Field label="Tgl jatuh tempo default" icon={CalendarDays}>
-          <TextField
-            type="number"
-            value={fallbackDay}
-            onChange={(event) => {
-              setFallbackDay(event.target.value)
-              onResetGenerated()
-            }}
-            sx={fieldSx}
-            slotProps={{ htmlInput: { min: 1, max: 31 } }}
-          />
-          <span className="mt-1 block text-[11px] text-slate-400">Dipakai jika TGL BAYAR berisi “-”.</span>
-        </Field>
-        <Field label="Sapaan default" icon={Users}>
-          <TextField
-            select
-            value={greetingMode}
-            onChange={(event) => {
-              setGreetingMode(event.target.value)
-              onResetGenerated()
-            }}
-            sx={fieldSx}
-          >
-            <MenuItem value="auto">Otomatis</MenuItem>
-            <MenuItem value="Bapak">Bapak</MenuItem>
-            <MenuItem value="Ibu">Ibu</MenuItem>
-            <MenuItem value="Bapak/Ibu">Bapak/Ibu</MenuItem>
-          </TextField>
-        </Field>
       </div>
-
-      <div className="mt-4 flex flex-wrap items-end gap-4 border-t border-slate-100 pt-4">
-        <Field label="Cari nama / SPK / bagian / instansi / HP" icon={Search} className="min-w-[220px] flex-1">
-          <TextField
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Ketik kata kunci…"
-            sx={fieldSx}
-          />
-        </Field>
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={realtime}
-              onChange={(event) => {
-                setRealtime(event.target.checked)
-                onResetGenerated()
-              }}
-            />
-          }
-          label="Sinkron tanggal sekarang"
-          sx={{ mb: 0.5, mr: 0 }}
-        />
-        <Button
-          variant="outlined"
-          color="inherit"
-          onClick={() => setShowBank((value) => !value)}
-          startIcon={<Landmark size={15} />}
-          endIcon={<ChevronDown size={14} className={showBank ? 'rotate-180 transition' : 'transition'} />}
-          sx={{ mb: 0.5, borderColor: '#e2e8f0', color: '#475569' }}
-        >
-          Rekening
-        </Button>
-        {stats.contacted > 0 && (
-          <Button
-            variant="outlined"
-            color="warning"
-            size="small"
-            onClick={onResetContacted}
-            startIcon={<RotateCcw size={13} />}
-            sx={{ mb: 0.5 }}
-          >
-            Reset status tagih ({stats.contacted})
-          </Button>
-        )}
-        {showResetAll && (
-          <Button
-            variant="text"
-            color="error"
-            size="small"
-            onClick={onResetAllStatus}
-            sx={{ mb: 0.5, color: '#94a3b8' }}
-          >
-            Reset edit & status
-          </Button>
-        )}
-      </div>
-
-      {showBank && (
-        <div className="mt-4 rounded-xl bg-slate-50 p-4">
-          <p className="mb-2 text-xs font-semibold text-slate-600">
-            Teks daftar rekening (kosongkan untuk memakai default)
-          </p>
-          <TextField
-            value={bankText}
-            onChange={(event) => {
-              setBankText(event.target.value)
-              onResetGenerated()
-            }}
-            multiline
-            rows={5}
-            spellCheck={false}
-            sx={{
-              ...fieldSx,
-              '& .MuiInputBase-input': {
-                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                fontSize: '0.75rem',
-                lineHeight: '1.5rem',
-                resize: 'vertical',
-              },
-            }}
-          />
-        </div>
-      )}
     </div>
   )
 }

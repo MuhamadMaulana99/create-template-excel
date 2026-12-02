@@ -1,13 +1,48 @@
+import { useState } from 'react'
 import Button from '@mui/material/Button'
+import Chip from '@mui/material/Chip'
+import InputAdornment from '@mui/material/InputAdornment'
+import Popover from '@mui/material/Popover'
 import Tab from '@mui/material/Tab'
 import Tabs from '@mui/material/Tabs'
+import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
-import { BadgeCheck, ClipboardCheck, LayoutGrid, List, Search } from 'lucide-react'
+import { BadgeCheck, ClipboardCheck, LayoutGrid, List, ListFilter, Search } from 'lucide-react'
 import { PAGE_SIZE } from '../lib/constants.js'
 import ClientCard from './ClientCard.jsx'
 import ClientTableFilters from './ClientTableFilters.jsx'
 import CompactTable from './CompactTable.jsx'
+
+const DUE_LABELS = {
+  overdue: 'Sudah jatuh tempo',
+  upcoming: 'Akan jatuh tempo',
+}
+
+const HISTORY_LABELS = {
+  'count-1': 'Ditagih 1×',
+  'count-2': 'Ditagih 2×',
+  'count-3': 'Ditagih 3×',
+  'count-4-plus': 'Ditagih ≥4×',
+  stale: 'Terakhir > 7 hari',
+}
+
+const SORT_LABELS = {
+  'name-asc': 'Nama A–Z',
+  'name-desc': 'Nama Z–A',
+  'amount-desc': 'Nominal terbesar',
+  'amount-asc': 'Nominal terkecil',
+  'due-asc': 'Jatuh tempo terdekat',
+  'due-desc': 'Jatuh tempo terjauh',
+  'contact-desc': 'Terakhir ditagih terbaru',
+  'contact-asc': 'Terakhir ditagih terlama',
+}
+
+const formatIsoDate = (value) => {
+  if (!value) return ''
+  const [year, month, day] = value.split('-')
+  return `${day}/${month}/${year}`
+}
 
 export default function ClientListSection({
   filteredCount,
@@ -21,23 +56,121 @@ export default function ClientListSection({
   onViewModeChange,
   flashId,
   copied,
+  query,
+  onQueryChange,
   filters,
   onFilterChange,
   onResetFilters,
   hasActiveFilters,
   actions,
 }) {
+  const [filterAnchor, setFilterAnchor] = useState(null)
+
+  const activeFilters = []
+  if (filters.dueStatus !== 'all') {
+    activeFilters.push({
+      key: 'dueStatus',
+      label: `Jatuh tempo: ${DUE_LABELS[filters.dueStatus] || filters.dueStatus}`,
+      clear: () => onFilterChange('dueStatus', 'all'),
+    })
+  }
+  if (filters.dueFrom) {
+    activeFilters.push({
+      key: 'dueFrom',
+      label: `Dari ${formatIsoDate(filters.dueFrom)}`,
+      clear: () => onFilterChange('dueFrom', ''),
+    })
+  }
+  if (filters.dueTo) {
+    activeFilters.push({
+      key: 'dueTo',
+      label: `Sampai ${formatIsoDate(filters.dueTo)}`,
+      clear: () => onFilterChange('dueTo', ''),
+    })
+  }
+  if (filters.contactHistory !== 'all') {
+    activeFilters.push({
+      key: 'contactHistory',
+      label: `Riwayat: ${HISTORY_LABELS[filters.contactHistory] || filters.contactHistory}`,
+      clear: () => onFilterChange('contactHistory', 'all'),
+    })
+  }
+  if (filters.sortBy !== 'default') {
+    activeFilters.push({
+      key: 'sortBy',
+      label: `Urut: ${SORT_LABELS[filters.sortBy] || filters.sortBy}`,
+      clear: () => onFilterChange('sortBy', 'default'),
+    })
+  }
+
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900">Template pesan</h2>
-          <p className="text-xs text-slate-500">
-            {filteredCount} {viewMode === 'table' ? 'baris' : 'kartu'} di tab ini · status tagih & bayar
-            dihitung terpisah · acuan {referenceDate}
-          </p>
-        </div>
+      <div>
+        <h2 className="text-base font-bold text-slate-900">Template pesan</h2>
+        <p className="text-xs text-slate-500">
+          {filteredCount} {viewMode === 'table' ? 'baris' : 'kartu'} di tab ini · status tagih & bayar
+          dihitung terpisah · acuan {referenceDate}
+        </p>
+      </div>
+
+      <div className="z-20 -mx-2 space-y-3 border-b border-slate-200 bg-white/95 px-2 pb-3 pt-2 backdrop-blur sm:sticky sm:top-0">
+        <Tabs
+          value={statusTab}
+          onChange={(event, value) => {
+            setFilterAnchor(null)
+            onStatusTabChange(value)
+          }}
+          variant="scrollable"
+          allowScrollButtonsMobile
+          aria-label="Status tagihan"
+          sx={{
+            minHeight: 40,
+            borderBottom: '1px solid #e2e8f0',
+            '& .MuiTab-root': {
+              textTransform: 'none',
+              fontWeight: 600,
+              fontSize: '0.8125rem',
+              minHeight: 40,
+            },
+          }}
+        >
+          <Tab value="all" label={`Semua Data (${stats.total})`} />
+          <Tab value="untagged" label={`Belum Ditagih (${stats.untagged})`} />
+          <Tab value="tagged" label={`Sudah Ditagih (${stats.contacted})`} />
+          <Tab value="unpaid" label={`Belum Bayar (${stats.unpaid})`} />
+          <Tab value="paid" label={`Sudah Bayar (${stats.paid})`} />
+        </Tabs>
+
         <div className="flex flex-wrap items-center gap-2">
+          <TextField
+            size="small"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="Cari nama / SPK / bagian / HP…"
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Search size={15} className="text-slate-400" />
+                  </InputAdornment>
+                ),
+              },
+            }}
+            sx={{
+              flex: '1 1 240px',
+              minWidth: 200,
+              '& .MuiOutlinedInput-root': { borderRadius: '0.75rem', backgroundColor: '#ffffff' },
+            }}
+          />
+          <Button
+            variant="outlined"
+            color="inherit"
+            onClick={(event) => setFilterAnchor(event.currentTarget)}
+            startIcon={<ListFilter size={15} />}
+            sx={{ borderColor: '#e2e8f0', color: '#475569', flexShrink: 0 }}
+          >
+            Filter{activeFilters.length ? ` (${activeFilters.length})` : ''}
+          </Button>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -45,6 +178,7 @@ export default function ClientListSection({
             onChange={(event, value) => {
               if (value) onViewModeChange(value)
             }}
+            sx={{ flexShrink: 0 }}
           >
             <ToggleButton value="cards">
               <LayoutGrid size={14} className="mr-1.5" /> Kartu
@@ -59,49 +193,63 @@ export default function ClientListSection({
             disabled={!filteredCount}
             onClick={actions.copyAll}
             startIcon={
-              flashId === 'all' ? (
-                <BadgeCheck size={16} color="#059669" />
-              ) : (
-                <ClipboardCheck size={16} />
-              )
+              flashId === 'all' ? <BadgeCheck size={16} color="#059669" /> : <ClipboardCheck size={16} />
             }
-            sx={{ borderColor: '#e2e8f0', color: '#334155', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }}
+            sx={{
+              borderColor: '#e2e8f0',
+              color: '#334155',
+              boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
+              flexShrink: 0,
+            }}
           >
             {flashId === 'all' ? 'Semua Tersalin!' : 'Salin Semua'}
           </Button>
         </div>
+
+        {activeFilters.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeFilters.map((filter) => (
+              <Chip
+                key={filter.key}
+                label={filter.label}
+                size="small"
+                onDelete={filter.clear}
+                sx={{ backgroundColor: '#f1f5f9', color: '#334155', fontSize: '0.75rem' }}
+              />
+            ))}
+            <Button variant="text" size="small" onClick={onResetFilters} sx={{ color: '#64748b' }}>
+              Reset
+            </Button>
+          </div>
+        )}
+
+        <Popover
+          open={Boolean(filterAnchor)}
+          anchorEl={filterAnchor}
+          onClose={() => setFilterAnchor(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+          slotProps={{
+            paper: {
+              sx: {
+                width: { xs: 'calc(100vw - 2rem)', sm: 560 },
+                maxHeight: 'min(75vh, 640px)',
+                overflowY: 'auto',
+                borderRadius: '1rem',
+                mt: 1,
+              },
+            },
+          }}
+        >
+          <ClientTableFilters
+            filters={filters}
+            onChange={onFilterChange}
+            onReset={onResetFilters}
+            onClose={() => setFilterAnchor(null)}
+            hasActiveFilters={hasActiveFilters}
+          />
+        </Popover>
       </div>
-
-      <Tabs
-        value={statusTab}
-        onChange={(event, value) => onStatusTabChange(value)}
-        variant="scrollable"
-        allowScrollButtonsMobile
-        aria-label="Status tagihan"
-        sx={{
-          minHeight: 40,
-          borderBottom: '1px solid #e2e8f0',
-          '& .MuiTab-root': {
-            textTransform: 'none',
-            fontWeight: 600,
-            fontSize: '0.8125rem',
-            minHeight: 40,
-          },
-        }}
-      >
-        <Tab value="all" label={`Semua Data (${stats.total})`} />
-        <Tab value="untagged" label={`Belum Ditagih (${stats.untagged})`} />
-        <Tab value="tagged" label={`Sudah Ditagih (${stats.contacted})`} />
-        <Tab value="unpaid" label={`Belum Bayar (${stats.unpaid})`} />
-        <Tab value="paid" label={`Sudah Bayar (${stats.paid})`} />
-      </Tabs>
-
-      <ClientTableFilters
-        filters={filters}
-        onChange={onFilterChange}
-        onReset={onResetFilters}
-        hasActiveFilters={hasActiveFilters}
-      />
 
       {filteredCount ? (
         <>

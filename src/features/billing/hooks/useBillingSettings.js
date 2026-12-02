@@ -13,7 +13,6 @@ export function useBillingSettings() {
   const [fallbackDay, setFallbackDay] = useState('14')
   const [greetingMode, setGreetingMode] = useState('auto')
   const [bankText, setBankText] = useState(DEFAULT_BANK_TEXT)
-  const [showBank, setShowBank] = useState(false)
 
   // Tanggal cukup diperbarui saat harinya benar-benar berganti, bukan tiap detik.
   useEffect(() => {
@@ -56,7 +55,6 @@ export function useBillingSettings() {
     if (next.fallbackDay !== undefined && next.fallbackDay !== null) setFallbackDay(String(next.fallbackDay))
     if (next.greetingMode) setGreetingMode(next.greetingMode)
     if (typeof next.bankText === 'string') setBankText(next.bankText)
-    if (typeof next.showBank === 'boolean') setShowBank(next.showBank)
   }, [])
 
   return {
@@ -76,8 +74,6 @@ export function useBillingSettings() {
     setGreetingMode,
     bankText,
     setBankText,
-    showBank,
-    setShowBank,
     referenceDate,
     resetForUpload,
     hydrateSettings,

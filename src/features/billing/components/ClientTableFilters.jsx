@@ -1,8 +1,9 @@
 import { Suspense } from 'react'
 import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw, X } from 'lucide-react'
 import Field from '../../../components/ui/Field.jsx'
 import { DateField } from './dateFieldLazy.js'
 
@@ -20,29 +21,34 @@ function FilterDate({ label, value, onChange }) {
   )
 }
 
-export default function ClientTableFilters({ filters, onChange, onReset, hasActiveFilters }) {
+export default function ClientTableFilters({ filters, onChange, onReset, onClose, hasActiveFilters }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-3 p-4">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-bold text-slate-800">Filter lanjutan</p>
+          <p className="text-sm font-bold text-slate-800">Filter & urutkan</p>
           <p className="text-xs text-slate-500">Berlaku di tab status yang aktif.</p>
         </div>
-        {hasActiveFilters && (
-          <Button
-            variant="text"
-            size="small"
-            color="inherit"
-            startIcon={<RotateCcw size={13} />}
-            onClick={onReset}
-            sx={{ color: '#64748b' }}
-          >
-            Reset filter
-          </Button>
-        )}
+        <div className="flex items-center gap-1">
+          {hasActiveFilters && (
+            <Button
+              variant="text"
+              size="small"
+              color="inherit"
+              startIcon={<RotateCcw size={13} />}
+              onClick={onReset}
+              sx={{ color: '#64748b' }}
+            >
+              Reset
+            </Button>
+          )}
+          <IconButton size="small" onClick={onClose} title="Tutup filter">
+            <X size={16} />
+          </IconButton>
+        </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Status jatuh tempo">
           <TextField
             select
@@ -56,16 +62,6 @@ export default function ClientTableFilters({ filters, onChange, onReset, hasActi
             <MenuItem value="upcoming">Akan jatuh tempo</MenuItem>
           </TextField>
         </Field>
-        <FilterDate
-          label="Jatuh tempo dari"
-          value={filters.dueFrom}
-          onChange={(value) => onChange('dueFrom', value)}
-        />
-        <FilterDate
-          label="Jatuh tempo sampai"
-          value={filters.dueTo}
-          onChange={(value) => onChange('dueTo', value)}
-        />
         <Field label="Riwayat tagih">
           <TextField
             select
@@ -82,6 +78,16 @@ export default function ClientTableFilters({ filters, onChange, onReset, hasActi
             <MenuItem value="stale">Terakhir &gt; 7 hari</MenuItem>
           </TextField>
         </Field>
+        <FilterDate
+          label="Jatuh tempo dari"
+          value={filters.dueFrom}
+          onChange={(value) => onChange('dueFrom', value)}
+        />
+        <FilterDate
+          label="Jatuh tempo sampai"
+          value={filters.dueTo}
+          onChange={(value) => onChange('dueTo', value)}
+        />
         <Field label="Urutkan">
           <TextField
             select

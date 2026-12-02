@@ -1,7 +1,8 @@
-import { Glasses, Sparkles } from 'lucide-react'
+import Button from '@mui/material/Button'
+import { Glasses, Settings2, Sparkles } from 'lucide-react'
 import { HeaderClock } from '../../../components/ui/LiveClock.jsx'
 
-export default function PageHeader({ realtime }) {
+export default function PageHeader({ realtime, onOpenSettings }) {
   return (
     <header className="border-b border-slate-200/80 bg-white/80 backdrop-blur">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
@@ -19,7 +20,17 @@ export default function PageHeader({ realtime }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100">
+          <Button
+            variant="outlined"
+            color="inherit"
+            size="small"
+            onClick={onOpenSettings}
+            startIcon={<Settings2 size={15} />}
+            sx={{ borderColor: '#e2e8f0', color: '#475569' }}
+          >
+            Pengaturan
+          </Button>
+          <span className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100 sm:inline-flex">
             <Sparkles size={13} /> Siap pakai untuk WhatsApp
           </span>
           <HeaderClock realtime={realtime} />

@@ -1,5 +1,9 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import Button from '@mui/material/Button'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
@@ -103,7 +107,7 @@ const STATUS_ACTION_SX = { fontSize: '0.75rem' }
 function Detail({ icon: Icon, label, value, children }) {
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
         {Icon && <Icon size={12} />}
         {label}
       </div>
@@ -127,6 +131,7 @@ const ClientCard = memo(function ClientCard({
   onToggleContact,
   onTogglePaid,
 }) {
+  const [messageOpen, setMessageOpen] = useState(false)
   const name = override?.name ?? client.displayName
   const greeting = override?.greeting ?? client.greeting
   const hasOverride = Boolean(override && Object.keys(override).length)
@@ -160,14 +165,14 @@ const ClientCard = memo(function ClientCard({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {client.ket && (
-            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
+            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-100">
               KET: {client.ket}
             </span>
           )}
           {needFollowUp && (
             <span
               title={contactHistory || undefined}
-              className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200"
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200"
             >
               <CheckCircle2 size={12} /> Sudah Ditagih{log.count > 1 ? ` ${log.count}×` : ''}
             </span>
@@ -182,7 +187,7 @@ const ClientCard = memo(function ClientCard({
       </div>
 
       <div className="mt-4">
-        <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
           <PencilLine size={12} /> Nama klien
         </label>
         <TextField
@@ -239,7 +244,7 @@ const ClientCard = memo(function ClientCard({
       </div>
 
       <div className="mt-4 flex items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Sapaan</span>
+        <span className="text-xs font-semibold text-slate-500">Sapaan</span>
         <ToggleButtonGroup
           exclusive
           size="small"
@@ -268,19 +273,31 @@ const ClientCard = memo(function ClientCard({
       </div>
 
       <div className="mt-4 flex-1">
-        <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-          Preview pesan <span className="font-normal normal-case text-slate-400">· bisa diedit manual</span>
-        </label>
-        <TextField
-          value={message}
-          onChange={(event) => onPatch(client.id, { message: event.target.value })}
-          spellCheck={false}
-          multiline
-          minRows={10}
-          fullWidth
-          slotProps={{ htmlInput: { 'aria-label': 'Preview pesan' } }}
-          sx={MESSAGE_FIELD_SX}
-        />
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-500">Preview pesan</span>
+          <Button
+            type="button"
+            size="small"
+            variant="text"
+            onClick={() => setMessageOpen(true)}
+            startIcon={<PencilLine size={13} />}
+            sx={{ minWidth: 0, color: '#047857', fontSize: '0.75rem' }}
+          >
+            Edit
+          </Button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMessageOpen(true)}
+          className="block w-full rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-left transition hover:border-emerald-300 hover:bg-white"
+        >
+          <span className="block max-h-24 overflow-hidden whitespace-pre-line text-[12.5px] leading-6 text-slate-600">
+            {message || 'Belum ada pesan.'}
+          </span>
+          <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+            <PencilLine size={12} /> Klik untuk edit pesan
+          </span>
+        </button>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
@@ -328,6 +345,36 @@ const ClientCard = memo(function ClientCard({
           </span>
         )}
       </div>
+
+      <Dialog open={messageOpen} onClose={() => setMessageOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Preview & edit pesan</DialogTitle>
+        <DialogContent dividers>
+          <p className="mb-2 text-xs text-slate-500">{name}</p>
+          <TextField
+            value={message}
+            onChange={(event) => onPatch(client.id, { message: event.target.value })}
+            spellCheck={false}
+            multiline
+            minRows={12}
+            fullWidth
+            slotProps={{ htmlInput: { 'aria-label': 'Preview pesan' } }}
+            sx={MESSAGE_FIELD_SX}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button
+            type="button"
+            color="inherit"
+            onClick={() => onCopy(message, client.id)}
+            startIcon={<Clipboard size={15} />}
+          >
+            Salin
+          </Button>
+          <Button type="button" variant="contained" onClick={() => setMessageOpen(false)}>
+            Selesai
+          </Button>
+        </DialogActions>
+      </Dialog>
     </article>
   )
 })

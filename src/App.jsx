@@ -8,6 +8,7 @@ import UploadedFilePanel from './features/billing/components/UploadedFilePanel.j
 import BillingControls from './features/billing/components/BillingControls.jsx'
 import BillingSummary from './features/billing/components/BillingSummary.jsx'
 import ClientListSection from './features/billing/components/ClientListSection.jsx'
+import SettingsDrawer from './features/billing/components/SettingsDrawer.jsx'
 import { preloadDateField } from './features/billing/components/dateFieldLazy.js'
 import { todayInputValue } from './features/billing/lib/format.js'
 import { useBillingSettings } from './features/billing/hooks/useBillingSettings.js'
@@ -25,6 +26,7 @@ export default function App() {
   const [fileName, setFileName] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const previousDate = useRef(null)
 
   const settings = useBillingSettings()
@@ -105,7 +107,6 @@ export default function App() {
         fallbackDay: settings.fallbackDay,
         greetingMode: settings.greetingMode,
         bankText: settings.bankText,
-        showBank: settings.showBank,
       },
       overrides: status.overrides,
       contactedMap: status.contactedMap,
@@ -125,7 +126,6 @@ export default function App() {
       settings.fallbackDay,
       settings.greetingMode,
       settings.bankText,
-      settings.showBank,
       status.overrides,
       status.contactedMap,
       status.paymentMap,
@@ -161,6 +161,7 @@ export default function App() {
       }
       setLoading(true)
       setError('')
+      setSettingsOpen(false)
       // Unduh date picker bersamaan dengan parsing agar dashboard tampil tanpa jeda.
       preloadDateField().catch(() => {})
       try {
@@ -229,7 +230,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50">
-      <PageHeader realtime={settings.realtime} />
+      <PageHeader realtime={settings.realtime} onOpenSettings={() => setSettingsOpen(true)} />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         {error && (
@@ -277,13 +278,7 @@ export default function App() {
                 settings={settings}
                 blockOptions={list.blockOptions}
                 selectedBlock={list.selectedBlock}
-                query={list.query}
-                setQuery={list.setQuery}
-                stats={list.stats}
-                showResetAll={showResetAll}
                 onResetGenerated={status.resetGenerated}
-                onResetContacted={status.resetContacted}
-                onResetAllStatus={status.resetAllStatus}
               />
             </section>
 
@@ -301,11 +296,25 @@ export default function App() {
               onViewModeChange={list.setViewMode}
               flashId={status.flashId}
               copied={status.copied}
+              query={list.query}
+              onQueryChange={list.setQuery}
               filters={list.filters}
               onFilterChange={list.updateFilter}
               onResetFilters={list.resetFilters}
               hasActiveFilters={list.hasActiveFilters}
               actions={listActions}
+            />
+
+            <SettingsDrawer
+              open={settingsOpen}
+              onClose={() => setSettingsOpen(false)}
+              parsed={parsed}
+              settings={settings}
+              stats={list.stats}
+              showResetAll={showResetAll}
+              onResetGenerated={status.resetGenerated}
+              onResetContacted={status.resetContacted}
+              onResetAllStatus={status.resetAllStatus}
             />
           </>
         )}
